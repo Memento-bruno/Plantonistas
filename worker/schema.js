@@ -1,0 +1,124 @@
+// Esquema do banco (SQLite dentro do Durable Object).
+export const SCHEMA = `
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  email TEXT NOT NULL UNIQUE,
+  pass_hash TEXT NOT NULL,
+  salt TEXT NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('pro','space','admin')),
+  name TEXT NOT NULL,
+  phone TEXT,
+  verified INTEGER NOT NULL DEFAULT 0,
+  is_demo INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS professionals (
+  user_id INTEGER PRIMARY KEY,
+  profession TEXT NOT NULL,
+  specialties TEXT NOT NULL DEFAULT '[]',
+  council TEXT,
+  reg_number TEXT,
+  reg_uf TEXT,
+  bio TEXT,
+  education TEXT,
+  experience TEXT,
+  procedures TEXT,
+  lat REAL,
+  lng REAL,
+  city_label TEXT,
+  radius_km REAL NOT NULL DEFAULT 15,
+  min_rate REAL NOT NULL DEFAULT 0,
+  available_days TEXT NOT NULL DEFAULT '[]',
+  available_shifts TEXT NOT NULL DEFAULT '[]'
+);
+
+CREATE TABLE IF NOT EXISTS spaces (
+  user_id INTEGER PRIMARY KEY,
+  space_type TEXT NOT NULL,
+  description TEXT,
+  address TEXT,
+  lat REAL,
+  lng REAL,
+  city_label TEXT,
+  structure TEXT NOT NULL DEFAULT '[]',
+  specialties_offered TEXT NOT NULL DEFAULT '[]',
+  specialties_sought TEXT NOT NULL DEFAULT '[]'
+);
+
+CREATE TABLE IF NOT EXISTS listings (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  space_id INTEGER NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('plantao','sala')),
+  title TEXT NOT NULL,
+  profession TEXT,
+  specialty TEXT,
+  date TEXT NOT NULL,
+  start_time TEXT NOT NULL,
+  end_time TEXT NOT NULL,
+  patients INTEGER,
+  price REAL NOT NULL,
+  urgent INTEGER NOT NULL DEFAULT 0,
+  description TEXT,
+  status TEXT NOT NULL DEFAULT 'aberta' CHECK (status IN ('aberta','preenchida','cancelada')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS likes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  listing_id INTEGER NOT NULL,
+  pro_id INTEGER NOT NULL,
+  side TEXT NOT NULL CHECK (side IN ('pro','space')),
+  value TEXT NOT NULL CHECK (value IN ('like','pass')),
+  counter_offer REAL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (listing_id, pro_id, side)
+);
+
+CREATE TABLE IF NOT EXISTS matches (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  listing_id INTEGER NOT NULL,
+  pro_id INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'match' CHECK (status IN ('match','confirmado','concluido','cancelado')),
+  agreed_price REAL NOT NULL,
+  fee_pct REAL NOT NULL,
+  via_urgent INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  confirmed_at TEXT,
+  UNIQUE (listing_id, pro_id)
+);
+
+CREATE TABLE IF NOT EXISTS messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  match_id INTEGER NOT NULL,
+  sender_id INTEGER NOT NULL,
+  body TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS ratings (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  match_id INTEGER NOT NULL,
+  from_user INTEGER NOT NULL,
+  to_user INTEGER NOT NULL,
+  stars INTEGER NOT NULL CHECK (stars BETWEEN 1 AND 5),
+  comment TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (match_id, from_user)
+);
+
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_listings_status ON listings (status, kind);
+CREATE INDEX IF NOT EXISTS idx_likes_listing ON likes (listing_id);
+CREATE INDEX IF NOT EXISTS idx_messages_match ON messages (match_id);
+`;

@@ -1,0 +1,168 @@
+import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { api, brl } from '../api.js';
+import { useApp, homeFor } from '../App.jsx';
+import { PROFESSIONS, SPACE_TYPES, STRUCTURE_ITEMS, DAYS, SHIFTS, UFS, councilFor } from '../shared/catalog.js';
+import { MapPicker, ChipSelect, useGeolocation, RatingChip, Avatar } from '../components.jsx';
+
+export default function Profile() {
+  const { me, setMe, toast } = useApp();
+  const navigate = useNavigate();
+  const isPro = me.user.role === 'pro';
+  const p = me.profile || {};
+  const [f, setF] = useState({
+    name: me.user.name, phone: me.user.phone || '',
+    ...(isPro
+      ? {
+          profession: p.profession || 'medico', specialties: p.specialties || [], council: p.council || councilFor(p.profession || 'medico'),
+          reg_number: p.reg_number || '', reg_uf: p.reg_uf || 'SP', bio: p.bio || '', education: p.education || '',
+          experience: p.experience || '', procedures: p.procedures || '', radius_km: p.radius_km ?? 15, min_rate: p.min_rate ?? '',
+          available_days: p.available_days || [], available_shifts: p.available_shifts || [],
+        }
+      : {
+          space_type: p.space_type || 'clinica', description: p.description || '', address: p.address || '',
+          structure: p.structure || [], specialties_offered: p.specialties_offered || [], specialties_sought: p.specialties_sought || [],
+        }),
+    lat: p.lat ?? null, lng: p.lng ?? null, city_label: p.city_label || '',
+  });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const geo = useGeolocation();
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const prof = PROFESSIONS.find((x) => x.id === f.profession);
+  const allSpecialties = [...new Set(PROFESSIONS.flatMap((x) => x.specialties))];
+
+  const useMyLocation = async () => {
+    const pos = await geo.locate();
+    if (pos) setF((s) => ({ ...s, ...pos }));
+  };
+
+  const save = async (e) => {
+    e.preventDefault();
+    if (f.lat == null) return setError('Marque sua localização no mapa (ou use o GPS) para aparecer na busca por proximidade.');
+    setBusy(true);
+    setError(null);
+    try {
+      const was = me.profile_complete;
+      const m = await api('/me/profile', { method: 'PUT', body: f });
+      setMe(m);
+      toast('Perfil salvo.');
+      if (!was) navigate(homeFor(m));
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form className="stack" onSubmit={save}>
+      {!me.profile_complete && (
+        <div className="notice">Bem-vindo(a)! Complete seu perfil e marque sua localização para começar a {isPro ? 'receber vagas próximas' : 'encontrar profissionais próximos'}.</div>
+      )}
+      <div className="card row">
+        <Avatar name={f.name} space={!isPro} lg />
+        <div className="grow">
+          <h2 style={{ margin: 0 }}>{f.name}</h2>
+          <div className="muted small">{me.user.email}</div>
+          <div className="row" style={{ marginTop: 6 }}>
+            <RatingChip rating={p.rating} />
+            {me.user.verified ? <span className="chip ok">✔ Verificado</span> : <span className="chip warn">Verificação pendente</span>}
+          </div>
+        </div>
+      </div>
+
+      {error && <div className="error">{error}</div>}
+
+      <div className="card stack">
+        <h3>Dados {isPro ? 'pessoais' : 'do espaço'}</h3>
+        <label className="field">{isPro ? 'Nome' : 'Nome do espaço'}<input value={f.name} onChange={set('name')} required /></label>
+        <label className="field">Telefone / WhatsApp<input value={f.phone} onChange={set('phone')} /></label>
+        {isPro ? (
+          <>
+            <label className="field">Profissão
+              <select value={f.profession} onChange={(e) => setF({ ...f, profession: e.target.value, council: councilFor(e.target.value), specialties: [] })}>
+                {PROFESSIONS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+              </select>
+            </label>
+            <div className="grid3">
+              <label className="field">Conselho<input value={f.council} onChange={set('council')} /></label>
+              <label className="field">Nº registro<input value={f.reg_number} onChange={set('reg_number')} inputMode="numeric" /></label>
+              <label className="field">UF<select value={f.reg_uf} onChange={set('reg_uf')}>{UFS.map((u) => <option key={u}>{u}</option>)}</select></label>
+            </div>
+            <div>
+              <div className="small muted" style={{ fontWeight: 600, marginBottom: 6 }}>Especialidades</div>
+              <ChipSelect options={prof?.specialties || []} value={f.specialties} onChange={(v) => setF({ ...f, specialties: v })} />
+            </div>
+          </>
+        ) : (
+          <>
+            <label className="field">Tipo de espaço
+              <select value={f.space_type} onChange={set('space_type')}>{SPACE_TYPES.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</select>
+            </label>
+            <label className="field">Descrição<textarea value={f.description} onChange={set('description')} placeholder="O que é o espaço, quantas salas, público atendido…" /></label>
+          </>
+        )}
+      </div>
+
+      {isPro ? (
+        <div className="card stack">
+          <h3>Currículo</h3>
+          <label className="field">Sobre você<textarea value={f.bio} onChange={set('bio')} /></label>
+          <label className="field">Formação<textarea value={f.education} onChange={set('education')} /></label>
+          <label className="field">Experiência<textarea value={f.experience} onChange={set('experience')} /></label>
+          <label className="field">Procedimentos que realiza<textarea value={f.procedures} onChange={set('procedures')} /></label>
+        </div>
+      ) : (
+        <div className="card stack">
+          <h3>Estrutura e especialidades</h3>
+          <div>
+            <div className="small muted" style={{ fontWeight: 600, marginBottom: 6 }}>Estrutura disponível</div>
+            <ChipSelect options={STRUCTURE_ITEMS} value={f.structure} onChange={(v) => setF({ ...f, structure: v })} />
+          </div>
+          <div>
+            <div className="small muted" style={{ fontWeight: 600, marginBottom: 6 }}>Especialidades que atende</div>
+            <ChipSelect options={allSpecialties} value={f.specialties_offered} onChange={(v) => setF({ ...f, specialties_offered: v })} />
+          </div>
+          <div>
+            <div className="small muted" style={{ fontWeight: 600, marginBottom: 6 }}>Especialistas que busca</div>
+            <ChipSelect options={allSpecialties} value={f.specialties_sought} onChange={(v) => setF({ ...f, specialties_sought: v })} />
+          </div>
+        </div>
+      )}
+
+      {isPro && (
+        <div className="card stack">
+          <h3>Preferências de plantão</h3>
+          <label className="field">Valor mínimo por plantão (o que você quer receber)
+            <input type="number" min="0" step="10" value={f.min_rate} onChange={set('min_rate')} placeholder="Ex.: 1200" />
+          </label>
+          <p className="small muted">Você só vê plantões em que o valor líquido (depois da taxa de {me.fee_pct}%) é de pelo menos {brl(Number(f.min_rate) || 0)}. Dá para ver os demais e mandar contraproposta.</p>
+          <label className="field">Raio de deslocamento: <strong>{f.radius_km} km</strong>
+            <input type="range" min="2" max="60" step="1" value={f.radius_km} onChange={(e) => setF({ ...f, radius_km: Number(e.target.value) })} />
+          </label>
+          <div>
+            <div className="small muted" style={{ fontWeight: 600, marginBottom: 6 }}>Dias disponíveis</div>
+            <ChipSelect options={DAYS} value={f.available_days} onChange={(v) => setF({ ...f, available_days: v })} />
+          </div>
+          <div>
+            <div className="small muted" style={{ fontWeight: 600, marginBottom: 6 }}>Turnos</div>
+            <ChipSelect options={SHIFTS} value={f.available_shifts} onChange={(v) => setF({ ...f, available_shifts: v })} />
+          </div>
+        </div>
+      )}
+
+      <div className="card stack">
+        <h3>Localização</h3>
+        {!isPro && <label className="field">Endereço (só aparece depois do match)<input value={f.address} onChange={set('address')} placeholder="Rua, número" /></label>}
+        <label className="field">Bairro / cidade<input value={f.city_label} onChange={set('city_label')} placeholder="Ex.: Pinheiros, São Paulo" /></label>
+        <button type="button" onClick={useMyLocation} disabled={geo.loading}>📍 {geo.loading ? 'Localizando…' : 'Usar minha localização atual'}</button>
+        {geo.error && <div className="error small">{geo.error}</div>}
+        <p className="small muted">Ou toque no mapa para marcar {isPro ? 'de onde você sai' : 'onde fica o espaço'}.</p>
+        <MapPicker lat={f.lat} lng={f.lng} radiusKm={isPro ? f.radius_km : null} onChange={(lat, lng) => setF((s) => ({ ...s, lat, lng }))} />
+      </div>
+
+      <button className="btn-primary btn-block" disabled={busy}>{busy ? 'Salvando…' : 'Salvar perfil'}</button>
+    </form>
+  );
+}
