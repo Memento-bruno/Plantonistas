@@ -1,0 +1,13 @@
+name = "plantonistas"
+main = "worker/index.js"
+compatibility_date = "2025-09-01"
+workers_dev = true
+
+# Banco de dados: um Durable Object com SQLite embutido (instância única "main").
+[[durable_objects.bindings]]
+name = "DB"
+class_name = "Database"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Database"]
