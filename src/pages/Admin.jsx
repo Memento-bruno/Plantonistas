@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { api, brl, dateBR } from '../api.js';
 import { useApp } from '../App.jsx';
-import { professionLabel, spaceTypeLabel } from '../shared/catalog.js';
+import { professionLabel, spaceTypeLabel, COUNCIL_LOOKUP } from '../shared/catalog.js';
 import { useGeolocation, KindTile } from '../components.jsx';
 import Icon from '../icons.jsx';
 
@@ -75,7 +75,7 @@ export default function Admin() {
               {d.users.map((u) => (
                 <tr key={u.id}>
                   <td><strong>{u.name}</strong><div className="small muted">{u.email}</div></td>
-                  <td className="small">{u.role === 'pro' ? <>{professionLabel(u.profession)}<br />{u.council} {u.reg_number || '—'}/{u.reg_uf || ''}</> : spaceTypeLabel(u.space_type)}</td>
+                  <td className="small">{u.role === 'pro' ? <>{professionLabel(u.profession)}<br />{u.council}-{u.reg_uf || '??'} {u.reg_number || '—'}{COUNCIL_LOOKUP[u.council] && <><br /><a href={COUNCIL_LOOKUP[u.council]} target="_blank" rel="noreferrer">Consultar no conselho</a></>}{u.docs > 0 && <><br />{u.docs} {u.docs === 1 ? 'documento enviado' : 'documentos enviados'}</>}</> : spaceTypeLabel(u.space_type)}</td>
                   <td>
                     {u.verified
                       ? <button className="btn-sm" onClick={() => verify(u, false)}><Icon name="check" size={14} /> Verificado</button>
@@ -85,7 +85,7 @@ export default function Admin() {
               ))}
             </tbody>
           </table>
-          <p className="small muted" style={{ padding: 8 }}>No MVP a checagem do registro é manual: consulte o número no site do conselho antes de aprovar.</p>
+          <p className="small muted" style={{ padding: 8 }}>A checagem do registro é manual: abra a consulta do conselho, confira nome, número, UF e situação, e só então aprove. O selo mostra o conselho e a UF conferidos. A consulta automática depende de contrato com cada conselho.</p>
         </div>
       )}
 

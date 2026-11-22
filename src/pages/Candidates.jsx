@@ -19,7 +19,11 @@ export default function Candidates() {
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [selId, setSelId] = useState(null);
 
-  useEffect(() => { api(`/listings/${id}/candidates`).then(setData).catch((e) => setError(e.message)); }, [id]);
+  const [requests, setRequests] = useState([]);
+  useEffect(() => {
+    api(`/listings/${id}/candidates`).then(setData).catch((e) => setError(e.message));
+    api('/matches').then((r) => setRequests(r.items.filter((m) => String(m.listing.id) === String(id) && m.status !== 'cancelado'))).catch(() => {});
+  }, [id]);
 
   const swipe = async (p, value) => {
     setData((d) => ({ ...d, items: d.items.filter((x) => x.id !== p.id) }));
@@ -80,6 +84,7 @@ export default function Candidates() {
             </div>
             <div className="row">
               <Link to={`/vagas/${id}/editar`} className="btn btn-sm grow">Editar</Link>
+              <Link to={`/vagas/nova?copiar=${id}`} className="btn btn-sm grow">Duplicar</Link>
               <button className="btn-sm btn-danger grow" onClick={() => setConfirmCancel(true)}>Cancelar {l.kind === 'plantao' ? 'vaga' : 'horário'}</button>
             </div>
           </>
@@ -98,6 +103,28 @@ export default function Candidates() {
 
       {l.status !== 'aberta' ? (
         <div className="notice">{l.kind === 'plantao' ? 'Esta vaga está' : 'Este horário está'} {STATUS[l.status].toLowerCase()}. Veja os detalhes em <Link to="/matches">{l.kind === 'plantao' ? 'Matches' : 'Reservas'}</Link>.</div>
+      ) : l.kind === 'sala' ? (
+        <>
+          <h2 style={{ margin: 0 }}>Pedidos de reserva <span className="muted" style={{ fontWeight: 400 }}>{requests.length}</span></h2>
+          {requests.length === 0 ? (
+            <Empty icon="clock" title="Nenhum pedido por enquanto">
+              <p className="small">Quando um profissional pedir este horário, o pedido aparece aqui para você aprovar. Envie o link pelo WhatsApp para divulgar.</p>
+            </Empty>
+          ) : (
+            <div className="rows">
+              {requests.map((m) => (
+                <Link key={m.id} to={`/matches/${m.id}`} className="rowcard">
+                  <Avatar name={m.pro.name} />
+                  <div className="grow">
+                    <div className="title">{m.pro.name}</div>
+                    <div className="small muted">{professionLabel(m.pro.profession)} · {m.pro.council}-{m.pro.reg_uf} {m.pro.verified ? 'verificado' : 'em análise'}</div>
+                  </div>
+                  <span className={'chip ' + (m.status === 'match' ? 'warn' : 'ok')}>{m.status === 'match' ? 'Aprovar' : 'Confirmada'}</span>
+                </Link>
+              ))}
+            </div>
+          )}
+        </>
       ) : (
         <>
           <div className="row between">

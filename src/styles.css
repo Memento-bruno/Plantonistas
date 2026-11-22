@@ -627,3 +627,20 @@ button:focus-visible, a:focus-visible, .btn:focus-visible, [role='button']:focus
 .btn-urgent { background: var(--danger); color: #fff; border-color: var(--danger); }
 .round:disabled { opacity: 0.35; }
 .main-pad, .app.has-nav main { scroll-padding-bottom: 120px; }
+
+.sheetbox { background: var(--glass); border: 1px solid var(--line); border-radius: 16px; padding: 12px; display: grid; gap: 8px; }
+.sheetbox .k { font-size: 0.72rem; color: var(--muted); }
+.sheetbox .kv { font-size: 0.86rem; }
+
+.pixcode { display: block; font-size: 0.72rem; word-break: break-all; background: var(--glass-strong); border: 1px dashed var(--line); border-radius: 12px; padding: 10px; user-select: all; }
+.cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.cal-w { text-align: center; font-size: 0.72rem; color: var(--muted); font-weight: 600; padding: 2px 0; }
+.cal-d { min-height: 46px; padding: 4px 0; border-radius: 12px; border: 1px solid transparent; background: transparent; box-shadow: none; display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 0.85rem; font-weight: 500; color: var(--ink); }
+.cal-d.out { opacity: 0.35; }
+.cal-d.today { border-color: var(--brand); }
+.cal-d.on { background: var(--ink); color: var(--bg); }
+.cal-dots { display: flex; gap: 3px; height: 7px; }
+.cal-dots i, .cal-key { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+.cal-dots i.ok, .cal-key.ok { background: var(--brand); }
+.cal-dots i.open, .cal-key.open { background: #d9a13b; }
+.cal-dots i.urgent, .cal-key.urgent { background: var(--danger); }

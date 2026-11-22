@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { api, brl } from '../api.js';
 import { useApp, homeFor } from '../App.jsx';
 import { PROFESSIONS, SPACE_TYPES, STRUCTURE_ITEMS, DAYS, SHIFTS, UFS, councilFor } from '../shared/catalog.js';
@@ -213,6 +213,16 @@ export default function Profile() {
         {geo.error && <div className="error small">{geo.error}</div>}
         <p className="small muted">Ou toque no mapa para marcar {isPro ? 'de onde você sai. Clínicas só veem a sua região, nunca o ponto exato' : 'onde fica o espaço'}.</p>
         <MapPicker lat={f.lat} lng={f.lng} radiusKm={isPro ? f.radius_km : null} onChange={(lat, lng) => setF((s) => ({ ...s, lat, lng }))} />
+      </div>
+
+      <div className="card stack">
+        <h3 style={{ margin: 0 }}>Documentos e verificação</h3>
+        <p className="small muted" style={{ margin: 0 }}>{isPro ? `Seu registro (${f.council || 'conselho'} ${f.reg_number || ''}/${f.reg_uf || ''}) é conferido pela nossa equipe no site do conselho.` : 'CNPJ, alvará e chave PIX ficam guardados aqui.'}</p>
+        <div className="row wrap" style={{ gap: 8 }}>
+          <span className={'chip ' + (me.user.verified ? 'ok' : 'warn')}><Icon name="shield" size={13} /> {me.user.verified ? 'Cadastro verificado' : 'Verificação em análise'}</span>
+        </div>
+        <Link to="/documentos" className="btn btn-block"><Icon name="file" size={18} /> Meus documentos</Link>
+        {!isPro && <Link to="/salas" className="btn btn-block"><Icon name="door" size={18} /> Cadastro de salas</Link>}
       </div>
 
       <button className="btn-dark btn-block btn-lg" disabled={busy}>{busy ? 'Salvando…' : 'Salvar perfil'}</button>

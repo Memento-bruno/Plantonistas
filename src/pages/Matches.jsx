@@ -51,7 +51,8 @@ export default function Matches() {
                     <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{m.last_message.body}</span>
                   </div>
                 )}
-                <span className={'chip ' + cls} style={{ marginTop: 6 }}>{label}</span>
+                <span className={'chip ' + cls} style={{ marginTop: 6 }}>{m.status === 'match' && m.listing.kind === 'sala' ? 'Pedido de reserva' : label}</span>
+                {['pendente', 'atrasado'].includes(m.payment?.status) && <span className={'chip ' + (m.payment.status === 'atrasado' ? 'urgent' : 'warn')} style={{ marginTop: 6, marginLeft: 6 }}>{m.payment.status === 'atrasado' ? 'Pagamento atrasado' : 'Pagamento pendente'}</span>}
               </div>
             </Link>
           );

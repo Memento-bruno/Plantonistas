@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { hashPassword, randomHex, distanceKm, parseJSON, today, span, hasEnded, overlaps, dayOf, shiftOf } from './lib.js';
 import { seedDemo, seedRegion, seedPhotos, seedRoomsDemo, recenterDemo, DEFAULT_CENTER, DEMO_PASSWORD } from './seed.js';
-import { SCHEMA } from './schema.js';
+import { SCHEMA, migrate } from './schema.js';
 import { netFor, PROFESSIONS, SPACE_TYPES } from '../src/shared/catalog.js';
 
 const app = new Hono();
@@ -23,7 +23,7 @@ const ratingOf = (c, userId) => {
   return { avg: r?.avg ? Math.round(r.avg * 10) / 10 : null, count: r?.n || 0 };
 };
 
-const proRow = (c, id) => one(c, 'SELECT u.id, u.name, u.email, u.phone, u.verified, p.* FROM users u JOIN professionals p ON p.user_id = u.id WHERE u.id = ?', id);
+const proRow = (c, id) => one(c, 'SELECT u.id, u.name, u.email, u.phone, u.verified, u.verified_at, p.* FROM users u JOIN professionals p ON p.user_id = u.id WHERE u.id = ?', id);
 const spaceRow = (c, id) => one(c, 'SELECT u.id, u.name, u.email, u.phone, u.verified, s.* FROM users u JOIN spaces s ON s.user_id = u.id WHERE u.id = ?', id);
 
 // A localização exata do profissional nunca sai da API para terceiros:
@@ -45,7 +45,8 @@ function publicPro(c, p, { withContact = false, distance = null, self = false } 
     min_rate: p.min_rate, available_days: parseJSON(p.available_days), available_shifts: parseJSON(p.available_shifts),
     distance_km: distance !== null ? Math.max(1, Math.round(distance)) : null, rating: ratingOf(c, p.id),
     region: regionOf(p.lat, p.lng),
-    ...(withContact ? { email: p.email, phone: p.phone } : {}),
+    ...(withContact ? { email: p.email, phone: p.phone, documents: docsOf(c, p.id) } : {}),
+    verified_at: p.verified_at || null,
     ...(self ? { lat: p.lat, lng: p.lng } : {}),
   };
 }
@@ -72,6 +73,7 @@ function publicSpace(c, s, { withContact = false } = {}) {
 function listingOut(l, feePct) {
   const isPlantao = l.kind === 'plantao';
   return {
+    details: parseJSON(l.details, {}), room_id: l.room_id || null, series_id: l.series_id || null,
     id: l.id, space_id: l.space_id, kind: l.kind, title: l.title, profession: l.profession, specialty: l.specialty,
     date: l.date, start_time: l.start_time, end_time: l.end_time, patients: l.patients, price: l.price,
     urgent: !!l.urgent, description: l.description, status: l.status, created_at: l.created_at,
@@ -90,6 +92,7 @@ let ready = false;
 async function ensureDb(c) {
   if (ready) return;
   c.env.db.ctx.storage.sql.exec(SCHEMA);
+  migrate(c.env.db.ctx.storage.sql);
   const n = one(c, 'SELECT COUNT(*) AS n FROM users').n;
   if (n === 0) await seedDemo(c.env.db, DEFAULT_CENTER);
   // Dados extras espalhados pela Grande São Paulo (aditivo; não apaga nada).
@@ -228,7 +231,8 @@ app.post('/api/me/photos', need('space'), async (c) => {
   if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(data)) return err(c, 400, 'Envie uma imagem JPG, PNG ou WebP.');
   if (data.length > 900000) return err(c, 400, 'Foto muito grande. Tente uma imagem menor.');
   if (one(c, 'SELECT COUNT(*) AS n FROM space_photos WHERE space_id = ?', u.id).n >= MAX_PHOTOS) return err(c, 400, `Limite de ${MAX_PHOTOS} fotos por espaço.`);
-  run(c, 'INSERT INTO space_photos (space_id, data) VALUES (?, ?)', u.id, data);
+  const roomId = b.room_id && one(c, 'SELECT id FROM rooms WHERE id=? AND space_id=?', Number(b.room_id), u.id) ? Number(b.room_id) : null;
+  run(c, 'INSERT INTO space_photos (space_id, data, room_id) VALUES (?, ?, ?)', u.id, data, roomId);
   return c.json(meOut(c));
 });
 
@@ -244,6 +248,129 @@ app.get('/api/photos/:id', (c) => {
   const bin = Uint8Array.from(atob(m[2]), (ch) => ch.charCodeAt(0));
   return new Response(bin, { headers: { 'Content-Type': m[1], 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' } });
 });
+
+// ---------- avisos ----------
+// Um aviso por (usuário, tipo, ref): repetir o mesmo evento não duplica.
+function notify(c, userId, kind, ref, title, body, link) {
+  if (!userId) return;
+  c.env.db.ctx.storage.sql.exec('INSERT OR IGNORE INTO notifications (user_id, kind, ref, title, body, link) VALUES (?,?,?,?,?,?)', userId, kind, String(ref), title, body || null, link || null);
+}
+const brDate = (d) => d.split('-').reverse().slice(0, 2).join('/');
+const whenOf = (l) => `${brDate(l.date)}, ${l.start_time}–${l.end_time}`;
+
+// Lembretes de 24h e 2h e documentos a vencer são criados quando a pessoa abre os avisos.
+function dueReminders(c, u) {
+  const rows = u.role === 'pro'
+    ? all(c, "SELECT m.id, l.* FROM matches m JOIN listings l ON l.id = m.listing_id WHERE m.pro_id = ? AND m.status = 'confirmado'", u.id)
+    : all(c, "SELECT m.id, l.* FROM matches m JOIN listings l ON l.id = m.listing_id WHERE l.space_id = ? AND m.status = 'confirmado'", u.id);
+  const now = Date.now() - 3 * 3600 * 1000;
+  for (const r of rows) {
+    const [start] = span(r);
+    const hours = (new Date(start + ':00Z').getTime() - now) / 3600000;
+    const what = r.kind === 'plantao' ? 'Plantão' : 'Reserva de sala';
+    if (hours > 0 && hours <= 2) notify(c, u.id, 'lembrete2h', r.id, `${what} começa em menos de 2 horas`, `${r.title} · ${whenOf(r)}`, `/matches/${r.id}`);
+    else if (hours > 0 && hours <= 24) notify(c, u.id, 'lembrete24h', r.id, `${what} nas próximas 24 horas`, `${r.title} · ${whenOf(r)}`, `/matches/${r.id}`);
+  }
+  for (const d of all(c, "SELECT id, type, valid_until FROM documents WHERE user_id = ? AND valid_until IS NOT NULL AND valid_until <= date(?, '+30 day')", u.id, today())) {
+    const expired = d.valid_until < today();
+    notify(c, u.id, expired ? 'doc_vencido' : 'doc_vencendo', d.id, expired ? `Documento vencido: ${docLabel(d.type)}` : `Documento perto de vencer: ${docLabel(d.type)}`, `Validade: ${brDate(d.valid_until)}/${d.valid_until.slice(0, 4)}`, '/documentos');
+  }
+}
+
+app.get('/api/notifications', need(), (c) => {
+  const u = c.get('user');
+  dueReminders(c, u);
+  const items = all(c, 'SELECT id, kind, title, body, link, created_at, read_at FROM notifications WHERE user_id = ? ORDER BY id DESC LIMIT 60', u.id);
+  return c.json({ items, unread: items.filter((n) => !n.read_at).length });
+});
+app.get('/api/notifications/count', need(), (c) => c.json({ unread: one(c, 'SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND read_at IS NULL', c.get('user').id).n }));
+app.post('/api/notifications/read', need(), (c) => {
+  run(c, "UPDATE notifications SET read_at = datetime('now') WHERE user_id = ? AND read_at IS NULL", c.get('user').id);
+  return c.json({ ok: true });
+});
+
+// ---------- documentos ----------
+const DOC_TYPES = {
+  registro: 'Carteira do conselho', rqe: 'RQE (título de especialista)', diploma: 'Diploma', certidao: 'Certidão de regularidade',
+  curso: 'Curso (ACLS, PALS, ATLS…)', cnpj: 'CNPJ', pix: 'Chave PIX', alvara: 'Alvará de funcionamento', vigilancia: 'Licença da Vigilância Sanitária', outro: 'Outro',
+};
+const docLabel = (t) => DOC_TYPES[t] || 'Documento';
+const docOut = (d) => ({ id: d.id, type: d.type, label: docLabel(d.type), number: d.number, valid_until: d.valid_until, file_name: d.file_name, has_file: !!d.has_file,
+  status: !d.valid_until ? 'ok' : d.valid_until < today() ? 'vencido' : d.valid_until <= new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10) ? 'vencendo' : 'ok' });
+const docsOf = (c, userId) => all(c, 'SELECT id, type, number, valid_until, file_name, data IS NOT NULL AS has_file FROM documents WHERE user_id = ? ORDER BY id', userId).map(docOut);
+
+app.get('/api/me/documents', need(), (c) => c.json({ items: docsOf(c, c.get('user').id), types: DOC_TYPES }));
+app.post('/api/me/documents', need(), async (c) => {
+  const u = c.get('user');
+  const b = await c.req.json();
+  if (!DOC_TYPES[b.type]) return err(c, 400, 'Escolha o tipo de documento.');
+  const data = b.data ? String(b.data) : null;
+  if (data && !/^data:(image\/(jpeg|png|webp)|application\/pdf);base64,[A-Za-z0-9+/=]+$/.test(data)) return err(c, 400, 'Envie uma imagem ou um PDF.');
+  if (data && data.length > 1400000) return err(c, 400, 'Arquivo muito grande (máximo de cerca de 1 MB).');
+  if (!data && !String(b.number || '').trim()) return err(c, 400, 'Informe o número ou anexe o arquivo.');
+  if (b.valid_until && !/^\d{4}-\d{2}-\d{2}$/.test(b.valid_until)) return err(c, 400, 'Data de validade inválida.');
+  if (one(c, 'SELECT COUNT(*) AS n FROM documents WHERE user_id = ?', u.id).n >= 20) return err(c, 400, 'Limite de 20 documentos.');
+  run(c, 'INSERT INTO documents (user_id, type, number, valid_until, file_name, data) VALUES (?,?,?,?,?,?)', u.id, b.type, String(b.number || '').trim().slice(0, 80) || null, b.valid_until || null, String(b.file_name || '').slice(0, 120) || null, data);
+  return c.json({ items: docsOf(c, u.id) });
+});
+app.delete('/api/me/documents/:id', need(), (c) => {
+  run(c, 'DELETE FROM documents WHERE id = ? AND user_id = ?', Number(c.req.param('id')), c.get('user').id);
+  return c.json({ items: docsOf(c, c.get('user').id) });
+});
+// O arquivo só abre para o dono, o admin ou quem tem um combinado ativo com a pessoa.
+const sharesMatch = (c, a, b) => !!one(c, "SELECT m.id FROM matches m JOIN listings l ON l.id = m.listing_id WHERE m.status <> 'cancelado' AND ((m.pro_id = ? AND l.space_id = ?) OR (m.pro_id = ? AND l.space_id = ?))", a, b, b, a);
+app.get('/api/documents/:id/file', need(), (c) => {
+  const u = c.get('user');
+  const d = one(c, 'SELECT user_id, type, file_name, data FROM documents WHERE id = ?', Number(c.req.param('id')));
+  if (!d || !d.data) return err(c, 404, 'Arquivo não encontrado.');
+  if (u.role !== 'admin' && d.user_id !== u.id && !sharesMatch(c, u.id, d.user_id)) return err(c, 403, 'Documentos ficam disponíveis depois do match.');
+  return c.json({ data: d.data, file_name: d.file_name || docLabel(d.type) });
+});
+
+// ---------- salas do espaço ----------
+const roomOut = (c, r) => r && ({
+  id: r.id, name: r.name, area_m2: r.area_m2, equipment: parseJSON(r.equipment), professions: parseJSON(r.professions), activities: r.activities, rules: r.rules,
+  price: r.price, price_unit: r.price_unit, instant: !!r.instant,
+  photos: all(c, 'SELECT id, substr(data, 1, 80) AS data FROM space_photos WHERE room_id = ? ORDER BY id', r.id).map((p) => ({ id: p.id, url: photoUrl(p) })),
+});
+const roomsOf = (c, spaceId) => all(c, 'SELECT * FROM rooms WHERE space_id = ? ORDER BY id', spaceId).map((r) => roomOut(c, r));
+const roomBody = (b) => [String(b.name || '').trim().slice(0, 80), b.area_m2 ? Number(b.area_m2) : null, JSON.stringify(b.equipment || []), JSON.stringify(b.professions || []),
+  String(b.activities || '').slice(0, 400) || null, String(b.rules || '').slice(0, 800) || null, b.price ? Number(b.price) : null, ['hora', 'turno', 'diaria'].includes(b.price_unit) ? b.price_unit : 'turno', b.instant ? 1 : 0];
+
+app.get('/api/my/rooms', need('space'), (c) => c.json({ items: roomsOf(c, c.get('user').id) }));
+app.post('/api/my/rooms', need('space'), async (c) => {
+  const u = c.get('user');
+  const b = await c.req.json();
+  if (!String(b.name || '').trim()) return err(c, 400, 'Dê um nome para a sala.');
+  const id = run(c, 'INSERT INTO rooms (space_id, name, area_m2, equipment, professions, activities, rules, price, price_unit, instant) VALUES (?,?,?,?,?,?,?,?,?,?)', u.id, ...roomBody(b));
+  return c.json({ id, items: roomsOf(c, u.id) });
+});
+app.put('/api/my/rooms/:id', need('space'), async (c) => {
+  const u = c.get('user');
+  const b = await c.req.json();
+  if (!String(b.name || '').trim()) return err(c, 400, 'Dê um nome para a sala.');
+  run(c, 'UPDATE rooms SET name=?, area_m2=?, equipment=?, professions=?, activities=?, rules=?, price=?, price_unit=?, instant=? WHERE id=? AND space_id=?', ...roomBody(b), Number(c.req.param('id')), u.id);
+  return c.json({ items: roomsOf(c, u.id) });
+});
+app.delete('/api/my/rooms/:id', need('space'), (c) => {
+  const u = c.get('user');
+  const id = Number(c.req.param('id'));
+  if (!one(c, 'SELECT id FROM rooms WHERE id=? AND space_id=?', id, u.id)) return err(c, 404, 'Sala não encontrada.');
+  run(c, 'UPDATE space_photos SET room_id = NULL WHERE room_id = ?', id);
+  run(c, 'UPDATE listings SET room_id = NULL WHERE room_id = ?', id);
+  run(c, 'DELETE FROM rooms WHERE id = ?', id);
+  return c.json({ items: roomsOf(c, u.id) });
+});
+
+// Sala cadastrada entra na vaga, e as fotos dela vêm antes das fotos gerais do espaço.
+function attachRoom(c, out, l) {
+  if (!l.room_id) return out;
+  const r = roomOut(c, one(c, 'SELECT * FROM rooms WHERE id=?', l.room_id));
+  if (!r) return out;
+  out.room = r;
+  if (out.space && r.photos.length) out.space = { ...out.space, photos: [...r.photos.map((p) => p.url), ...out.space.photos.filter((x) => !r.photos.some((p) => p.url === x))] };
+  return out;
+}
 
 // ---------- compatibilidade vaga × profissional ----------
 // Devolve o motivo pelo qual o plantão não combina com o perfil, ou null se combina.
@@ -296,6 +423,7 @@ app.get('/api/feed', need('pro'), (c) => {
     out.distance_km = Math.round(d * 10) / 10;
     out.space_interested = l.space_vote === 'like';
     out.space = publicSpace(c, spaceRow(c, l.space_id));
+    attachRoom(c, out, l);
     items.push(out);
   }
   items.sort((a, b) => (b.urgent - a.urgent) || (b.space_interested - a.space_interested) || (a.distance_km - b.distance_km));
@@ -308,6 +436,22 @@ app.get('/api/feed', need('pro'), (c) => {
   return c.json({ items, hidden_below_min: hidden, hidden_by_profile: hiddenByProfile, min_rate: p.min_rate, radius_km: p.radius_km, verified: !!p.verified });
 });
 
+// Confirma um combinado: trava o valor, fecha a vaga e encerra as outras conversas da mesma vaga.
+function confirmMatch(c, m, l, byUserId, auto) {
+  run(c, "UPDATE matches SET status='confirmado', confirmed_at=datetime('now') WHERE id=?", m.id);
+  for (const o of all(c, "SELECT id, pro_id FROM matches WHERE listing_id=? AND id<>? AND status='match'", m.listing_id, m.id)) {
+    run(c, "UPDATE matches SET status='cancelado' WHERE id=?", o.id);
+    run(c, 'INSERT INTO messages (match_id, sender_id, body) VALUES (?,?,?)', o.id, l.space_id, l.kind === 'plantao' ? 'Esta vaga foi preenchida por outro profissional.' : 'Este horário foi reservado por outro profissional.');
+    notify(c, o.pro_id, 'preenchida', o.id, l.kind === 'plantao' ? 'Vaga preenchida por outra pessoa' : 'Horário reservado por outra pessoa', l.title, `/matches/${o.id}`);
+  }
+  run(c, "UPDATE listings SET status='preenchida' WHERE id=?", m.listing_id);
+  const what = l.kind === 'plantao' ? 'Plantão confirmado' : 'Reserva confirmada';
+  run(c, 'INSERT INTO messages (match_id, sender_id, body) VALUES (?,?,?)', m.id, byUserId,
+    `${what}${auto ? ' automaticamente' : ''} para ${l.date.split('-').reverse().join('/')}, das ${l.start_time} às ${l.end_time}. Valor travado.`);
+  notify(c, m.pro_id, 'confirmado', m.id, what, `${l.title} · ${whenOf(l)}`, `/matches/${m.id}`);
+  notify(c, l.space_id, 'confirmado', m.id, what, `${l.title} · ${whenOf(l)}`, `/matches/${m.id}`);
+}
+
 function maybeMatch(c, listingId, proId) {
   const pro = one(c, "SELECT * FROM likes WHERE listing_id=? AND pro_id=? AND side='pro' AND value='like'", listingId, proId);
   const sp = one(c, "SELECT * FROM likes WHERE listing_id=? AND pro_id=? AND side='space' AND value='like'", listingId, proId);
@@ -316,7 +460,11 @@ function maybeMatch(c, listingId, proId) {
   if (existing) return existing.id;
   const l = one(c, 'SELECT * FROM listings WHERE id=?', listingId);
   const price = l.kind === 'plantao' && pro.counter_offer ? pro.counter_offer : l.price;
-  return run(c, 'INSERT INTO matches (listing_id, pro_id, agreed_price, fee_pct) VALUES (?,?,?,?)', listingId, proId, price, fee(c));
+  const id = run(c, 'INSERT INTO matches (listing_id, pro_id, agreed_price, fee_pct) VALUES (?,?,?,?)', listingId, proId, price, fee(c));
+  const isSala = l.kind === 'sala';
+  notify(c, proId, 'match', id, isSala ? 'Pedido de reserva enviado' : 'Deu match!', `${l.title} · ${whenOf(l)}`, `/matches/${id}`);
+  notify(c, l.space_id, 'match', id, isSala ? 'Novo pedido de reserva' : 'Deu match!', `${l.title} · ${whenOf(l)}`, `/matches/${id}`);
+  return id;
 }
 
 app.post('/api/listings/:id/swipe', need('pro'), async (c) => {
@@ -329,8 +477,24 @@ app.post('/api/listings/:id/swipe', need('pro'), async (c) => {
   const counter = value === 'like' && b.counter_offer ? Number(b.counter_offer) : null;
   run(c, `INSERT INTO likes (listing_id, pro_id, side, value, counter_offer) VALUES (?,?,'pro',?,?)
           ON CONFLICT (listing_id, pro_id, side) DO UPDATE SET value=excluded.value, counter_offer=excluded.counter_offer`, id, u.id, value, counter);
-  const matchId = value === 'like' ? maybeMatch(c, id, u.id) : null;
-  return c.json({ ok: true, match_id: matchId });
+  let matchId = null;
+  let instant = false;
+  if (value === 'like' && l.kind === 'sala') {
+    // Sala não tem "match": o interesse já é um pedido de reserva que o locador aprova.
+    const clash = conflictFor(c, u.id, l);
+    if (clash) return err(c, 409, conflictMsg(clash));
+    run(c, "INSERT OR REPLACE INTO likes (listing_id, pro_id, side, value) VALUES (?,?,'space','like')", id, u.id);
+    matchId = maybeMatch(c, id, u.id);
+    // Reserva instantânea: profissional verificado confirma na hora.
+    if (parseJSON(l.details, {}).instant && u.verified) {
+      confirmMatch(c, { id: matchId, listing_id: id, pro_id: u.id }, l, l.space_id, true);
+      instant = true;
+    }
+  } else if (value === 'like') {
+    matchId = maybeMatch(c, id, u.id);
+    if (!matchId) notify(c, l.space_id, 'interesse', `${id}-${u.id}`, 'Novo interessado na sua vaga', `${u.name} · ${l.title}`, `/vagas/${id}`);
+  }
+  return c.json({ ok: true, match_id: matchId, request: l.kind === 'sala', instant });
 });
 
 // Desfaz a última escolha (passar ou interesse) enquanto ela ainda não virou combinado.
@@ -350,6 +514,7 @@ app.get('/api/public/listings/:id', (c) => {
   const s = publicSpace(c, spaceRow(c, l.space_id));
   const out = listingOut(l, fee(c));
   out.space = { name: s.name, space_type: s.space_type, city_label: s.city_label, verified: s.verified, rating: s.rating, photos: s.photos, structure: s.structure, description: s.description };
+  attachRoom(c, out, l);
   return c.json(out);
 });
 
@@ -367,10 +532,8 @@ app.post('/api/listings/:id/accept-urgent', need('pro'), (c) => {
   run(c, "INSERT OR REPLACE INTO likes (listing_id, pro_id, side, value) VALUES (?,?,'space','like')", id, u.id);
   let matchId = one(c, 'SELECT id FROM matches WHERE listing_id=? AND pro_id=?', id, u.id)?.id;
   if (!matchId) matchId = run(c, 'INSERT INTO matches (listing_id, pro_id, agreed_price, fee_pct, via_urgent) VALUES (?,?,?,?,1)', id, u.id, l.price, fee(c));
-  run(c, "UPDATE matches SET status='confirmado', confirmed_at=datetime('now') WHERE id=?", matchId);
-  run(c, "UPDATE matches SET status='cancelado' WHERE listing_id=? AND id<>? AND status IN ('match')", id, matchId);
-  run(c, "UPDATE listings SET status='preenchida' WHERE id=?", id);
-  run(c, 'INSERT INTO messages (match_id, sender_id, body) VALUES (?,?,?)', matchId, l.space_id, 'Plantão urgente aceito e confirmado automaticamente. Obrigado! Envie aqui qualquer dúvida sobre o acesso.');
+  confirmMatch(c, { id: matchId, listing_id: id, pro_id: u.id }, l, l.space_id, true);
+  run(c, 'INSERT INTO messages (match_id, sender_id, body) VALUES (?,?,?)', matchId, l.space_id, 'Plantão urgente aceito. Obrigado! Envie aqui qualquer dúvida sobre o acesso.');
   return c.json({ ok: true, match_id: matchId });
 });
 
@@ -385,6 +548,36 @@ app.get('/api/my/listings', need('space'), (c) => {
      FROM listings l WHERE l.space_id = ? ORDER BY l.status='aberta' DESC, l.date ASC`, u.id);
   return c.json({ items: rows.map((l) => ({ ...listingOut(l, feePct), interested: l.interested, matches: l.matches })) });
 });
+
+const DETAIL_KEYS = ['shift_type', 'sector', 'team', 'rest', 'meal', 'parking', 'requirements', 'pay_term', 'pay_method', 'price_unit', 'instant', 'cleaning_min'];
+function cleanDetails(d) {
+  const out = {};
+  if (!d || typeof d !== 'object') return out;
+  for (const k of DETAIL_KEYS) {
+    const v = d[k];
+    if (v === undefined || v === null || v === '' || v === false) continue;
+    if (Array.isArray(v)) { if (v.length) out[k] = v.map((x) => String(x).slice(0, 60)).slice(0, 12); } else if (typeof v === 'boolean' || typeof v === 'number') out[k] = v;
+    else out[k] = String(v).slice(0, 200);
+  }
+  return out;
+}
+
+// Quem recebe o aviso de vaga nova: profissão, perfil, raio e valor mínimo batendo.
+function notifyNewListing(c, l) {
+  const s = spaceRow(c, l.space_id);
+  const net = netFor(l.price, fee(c));
+  const pros = all(c, "SELECT u.id, u.verified, p.* FROM users u JOIN professionals p ON p.user_id = u.id WHERE u.role = 'pro' AND p.lat IS NOT NULL AND (? IS NULL OR p.profession = ?)", l.profession, l.profession);
+  let n = 0;
+  for (const p of pros) {
+    const d = distanceKm(s.lat, s.lng, p.lat, p.lng);
+    if (d === null || d > p.radius_km) continue;
+    if (l.kind === 'plantao' && (net < p.min_rate || mismatch(l, p))) continue;
+    if (l.urgent) notify(c, p.id, 'urgente', l.id, 'Plantão urgente perto de você', `${l.title} · ${whenOf(l)} · você recebe R$ ${net.toLocaleString('pt-BR')}`, `/v/${l.id}`);
+    else notify(c, p.id, 'vaga_nova', l.id, l.kind === 'plantao' ? 'Novo plantão no seu perfil' : 'Nova sala disponível perto de você', `${l.title} · ${whenOf(l)}`, `/v/${l.id}`);
+    n++;
+  }
+  return n;
+}
 
 function validListing(b) {
   if (!['plantao', 'sala'].includes(b.kind)) return 'Tipo de vaga inválido.';
@@ -401,15 +594,29 @@ function validListing(b) {
 app.post('/api/listings', need('space'), async (c) => {
   const u = c.get('user');
   const b = await c.req.json();
-  const e = validListing(b);
-  if (e) return err(c, 400, e);
+  // Várias datas de uma vez (escala do mês, turno fixo semanal): uma vaga por data, ligadas pela série.
+  const dates = [...new Set(Array.isArray(b.dates) && b.dates.length ? b.dates : [b.date])].sort().slice(0, 62);
+  for (const date of dates) {
+    const e = validListing({ ...b, date });
+    if (e) return err(c, 400, e);
+  }
   if (photosOf(c, u.id).length === 0) return err(c, 400, 'Adicione pelo menos uma foto do local de trabalho no seu perfil antes de publicar.');
-  const id = run(c,
-    `INSERT INTO listings (space_id, kind, title, profession, specialty, date, start_time, end_time, patients, price, urgent, description)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
-    u.id, b.kind, b.title.trim(), b.profession || null, b.specialty || null, b.date, b.start_time, b.end_time,
-    b.patients ? Number(b.patients) : null, Number(b.price), b.kind === 'plantao' && b.urgent ? 1 : 0, b.description || null);
-  return c.json({ id });
+  const room = b.kind === 'sala' && b.room_id ? one(c, 'SELECT * FROM rooms WHERE id=? AND space_id=?', Number(b.room_id), u.id) : null;
+  const details = cleanDetails(b.details);
+  const series = dates.length > 1 ? randomHex(8) : null;
+  const ids = [];
+  let notified = 0;
+  for (const date of dates) {
+    const id = run(c,
+      `INSERT INTO listings (space_id, kind, title, profession, specialty, date, start_time, end_time, patients, price, urgent, description, details, room_id, series_id)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      u.id, b.kind, b.title.trim(), b.profession || null, b.specialty || null, date, b.start_time, b.end_time,
+      b.patients ? Number(b.patients) : null, Number(b.price), b.kind === 'plantao' && b.urgent ? 1 : 0, b.description || null, JSON.stringify(details), room?.id || null, series);
+    ids.push(id);
+    // Em série, avisa só pela primeira data para não lotar a central de avisos.
+    if (ids.length === 1) notified = notifyNewListing(c, one(c, 'SELECT * FROM listings WHERE id=?', id));
+  }
+  return c.json({ id: ids[0], ids, notified });
 });
 
 app.put('/api/listings/:id', need('space'), async (c) => {
@@ -420,9 +627,10 @@ app.put('/api/listings/:id', need('space'), async (c) => {
   const b = await c.req.json();
   const e = validListing({ ...b, kind: l.kind });
   if (e) return err(c, 400, e);
-  run(c, `UPDATE listings SET title=?, profession=?, specialty=?, date=?, start_time=?, end_time=?, patients=?, price=?, urgent=?, description=? WHERE id=?`,
+  const room = l.kind === 'sala' && b.room_id ? one(c, 'SELECT id FROM rooms WHERE id=? AND space_id=?', Number(b.room_id), u.id) : null;
+  run(c, `UPDATE listings SET title=?, profession=?, specialty=?, date=?, start_time=?, end_time=?, patients=?, price=?, urgent=?, description=?, details=?, room_id=? WHERE id=?`,
     b.title.trim(), b.profession || null, b.specialty || null, b.date, b.start_time, b.end_time, b.patients ? Number(b.patients) : null,
-    Number(b.price), l.kind === 'plantao' && b.urgent ? 1 : 0, b.description || null, id);
+    Number(b.price), l.kind === 'plantao' && b.urgent ? 1 : 0, b.description || null, JSON.stringify(cleanDetails(b.details)), room?.id || null, id);
   return c.json({ ok: true });
 });
 
@@ -435,8 +643,9 @@ app.post('/api/listings/:id/cancel', need('space'), async (c) => {
   const reason = String(b.reason || '').trim().slice(0, 300);
   if (reason.length < 3) return err(c, 400, 'Informe o motivo do cancelamento.');
   // Avisa na conversa todo mundo que já tinha combinado ou estava conversando.
-  for (const m of all(c, "SELECT id FROM matches WHERE listing_id=? AND status IN ('match','confirmado')", id)) {
+  for (const m of all(c, "SELECT id, pro_id FROM matches WHERE listing_id=? AND status IN ('match','confirmado')", id)) {
     run(c, 'INSERT INTO messages (match_id, sender_id, body) VALUES (?,?,?)', m.id, u.id, `${l.kind === 'plantao' ? 'Esta vaga foi cancelada' : 'Este horário foi cancelado'} pelo espaço. Motivo: ${reason}`);
+    notify(c, m.pro_id, 'cancelado', m.id, l.kind === 'plantao' ? 'Vaga cancelada pelo espaço' : 'Horário cancelado pelo espaço', `${l.title} · Motivo: ${reason}`, `/matches/${m.id}`);
   }
   run(c, "UPDATE listings SET status='cancelada' WHERE id=?", id);
   run(c, "UPDATE matches SET status='cancelado' WHERE listing_id=? AND status IN ('match','confirmado')", id);
@@ -450,6 +659,7 @@ app.get('/api/listings/:id', need(), (c) => {
   const u = c.get('user');
   const out = listingOut(l, fee(c));
   out.space = publicSpace(c, spaceRow(c, l.space_id));
+  attachRoom(c, out, l);
   if (u.role === 'pro') {
     const p = proRow(c, u.id);
     const d = distanceKm(p?.lat, p?.lng, out.space.lat, out.space.lng);
@@ -553,7 +763,13 @@ function matchOut(c, m, viewer) {
   return {
     id: m.id, status: m.status, via_urgent: !!m.via_urgent, created_at: m.created_at, confirmed_at: m.confirmed_at,
     ended: hasEnded(l), starts_at: span(l)[0], ends_at: span(l)[1],
-    listing: listingOut(l, feePct),
+    // Pagamento simulado: quem paga (clínica no plantão, profissional na sala) faz o PIX, a plataforma retém e repassa após a conclusão.
+    payment: {
+      payer: l.kind === 'plantao' ? 'space' : 'pro',
+      status: m.released_at ? 'repassado' : m.paid_at ? 'retido' : ['confirmado', 'concluido'].includes(m.status) ? (hasEnded(l) ? 'atrasado' : 'pendente') : 'nenhum',
+      paid_at: m.paid_at || null, released_at: m.released_at || null,
+    },
+    listing: attachRoom(c, listingOut(l, feePct), l),
     price: {
       agreed: m.agreed_price, fee_pct: feePct, fee_value,
       net: Math.round((m.agreed_price - fee_value) * 100) / 100,
@@ -594,7 +810,11 @@ app.post('/api/matches/:id/messages', need(), async (c) => {
   const b = await c.req.json();
   const body = String(b.body || '').trim().slice(0, 2000);
   if (!body) return err(c, 400, 'Mensagem vazia.');
-  const id = run(c, 'INSERT INTO messages (match_id, sender_id, body) VALUES (?,?,?)', m.id, c.get('user').id, body);
+  const me = c.get('user');
+  const id = run(c, 'INSERT INTO messages (match_id, sender_id, body) VALUES (?,?,?)', m.id, me.id, body);
+  // Um aviso por conversa enquanto o anterior não foi lido.
+  const to = me.id === m.pro_id ? m.space_id : m.pro_id;
+  if (!one(c, "SELECT id FROM notifications WHERE user_id=? AND kind='mensagem' AND link=? AND read_at IS NULL", to, `/matches/${m.id}`)) notify(c, to, 'mensagem', id, `Nova mensagem de ${me.name}`, body.slice(0, 120), `/matches/${m.id}`);
   return c.json({ id });
 });
 
@@ -605,11 +825,7 @@ app.post('/api/matches/:id/confirm', need('space'), (c) => {
   const l = one(c, 'SELECT * FROM listings WHERE id=?', m.listing_id);
   if (l.status !== 'aberta') return err(c, 409, 'A vaga já foi preenchida ou cancelada.');
   if (conflictFor(c, m.pro_id, l, m.id)) return err(c, 409, 'Este profissional já tem outro compromisso confirmado neste horário.');
-  run(c, "UPDATE matches SET status='confirmado', confirmed_at=datetime('now') WHERE id=?", m.id);
-  run(c, "UPDATE matches SET status='cancelado' WHERE listing_id=? AND id<>? AND status='match'", m.listing_id, m.id);
-  run(c, "UPDATE listings SET status='preenchida' WHERE id=?", m.listing_id);
-  run(c, 'INSERT INTO messages (match_id, sender_id, body) VALUES (?,?,?)', m.id, c.get('user').id,
-    `${l.kind === 'plantao' ? 'Plantão' : 'Reserva'} confirmado(a) para ${l.date.split('-').reverse().join('/')}, das ${l.start_time} às ${l.end_time}. Valor travado.`);
+  confirmMatch(c, m, l, c.get('user').id, false);
   return c.json({ ok: true });
 });
 
@@ -619,7 +835,26 @@ app.post('/api/matches/:id/complete', need(), (c) => {
   if (m.status !== 'confirmado') return err(c, 400, 'Só é possível concluir depois de confirmado.');
   const l = one(c, 'SELECT * FROM listings WHERE id=?', m.listing_id);
   if (!hasEnded(l)) return err(c, 400, `Só dá para concluir depois do fim do ${l.kind === 'plantao' ? 'plantão' : 'horário reservado'}.`);
-  run(c, "UPDATE matches SET status='concluido' WHERE id=?", m.id);
+  run(c, "UPDATE matches SET status='concluido', released_at = CASE WHEN paid_at IS NOT NULL THEN datetime('now') ELSE NULL END WHERE id=?", m.id);
+  const receiver = l.kind === 'plantao' ? m.pro_id : m.space_id;
+  if (m.paid_at) notify(c, receiver, 'repasse', m.id, 'Pagamento liberado', `${l.title}: o valor retido foi repassado para você (simulação).`, `/matches/${m.id}`);
+  return c.json({ ok: true });
+});
+
+// PIX simulado: registra o pagamento de quem paga; o valor fica retido até a conclusão.
+app.post('/api/matches/:id/pay', need(), (c) => {
+  const u = c.get('user');
+  const m = matchFor(c, Number(c.req.param('id')));
+  if (!m) return err(c, 404, 'Match não encontrado.');
+  if (!['confirmado', 'concluido'].includes(m.status)) return err(c, 400, 'O pagamento abre depois da confirmação.');
+  if (m.paid_at) return err(c, 400, 'Este pagamento já foi feito.');
+  const l = one(c, 'SELECT * FROM listings WHERE id=?', m.listing_id);
+  const payer = l.kind === 'plantao' ? m.space_id : m.pro_id;
+  if (u.id !== payer) return err(c, 403, 'O pagamento é feito pela outra parte.');
+  const done = m.status === 'concluido';
+  run(c, `UPDATE matches SET paid_at = datetime('now')${done ? ", released_at = datetime('now')" : ''} WHERE id=?`, m.id);
+  run(c, 'INSERT INTO messages (match_id, sender_id, body) VALUES (?,?,?)', m.id, u.id, done ? 'Pagamento feito por PIX e repassado.' : 'Pagamento feito por PIX. O valor fica retido na plataforma até a conclusão.');
+  notify(c, u.id === m.pro_id ? m.space_id : m.pro_id, 'pago', m.id, 'Pagamento recebido pela plataforma', `${l.title}: ${done ? 'valor repassado' : 'valor retido até a conclusão'} (simulação).`, `/matches/${m.id}`);
   return c.json({ ok: true });
 });
 
@@ -636,7 +871,8 @@ app.post('/api/matches/:id/cancel', need(), async (c) => {
   const what = m.status === 'confirmado' ? (l.kind === 'plantao' ? 'o plantão confirmado' : 'a reserva confirmada') : (l.kind === 'plantao' ? 'a conversa sobre o plantão' : 'o pedido da sala');
   // A outra parte vê o aviso e o motivo na conversa.
   run(c, 'INSERT INTO messages (match_id, sender_id, body) VALUES (?,?,?)', m.id, u.id, `Cancelei ${what}. Motivo: ${reason}`);
-  run(c, "UPDATE matches SET status='cancelado' WHERE id=?", m.id);
+  run(c, "UPDATE matches SET status='cancelado', cancel_reason=?, cancelled_by=? WHERE id=?", reason, u.id, m.id);
+  notify(c, u.id === m.pro_id ? m.space_id : m.pro_id, 'cancelado', m.id, `${u.name} cancelou ${what}`, `${l.title} · Motivo: ${reason}`, `/matches/${m.id}`);
   let reopened = false;
   if (m.status === 'confirmado') {
     // Reabre a vaga; plantão que ainda não começou volta como urgente para cobrir rápido.
@@ -684,7 +920,8 @@ app.get('/api/admin/overview', need('admin'), (c) => {
       revenue: Math.round(gmv.f * 100) / 100,
     },
     users: all(c, `SELECT u.id, u.name, u.email, u.role, u.verified, u.created_at,
-                     p.profession, p.council, p.reg_number, p.reg_uf, s.space_type
+                     p.profession, p.council, p.reg_number, p.reg_uf, s.space_type,
+                     (SELECT COUNT(*) FROM documents d WHERE d.user_id = u.id) AS docs
                    FROM users u LEFT JOIN professionals p ON p.user_id=u.id LEFT JOIN spaces s ON s.user_id=u.id
                    WHERE u.role <> 'admin' ORDER BY u.verified ASC, u.id DESC`),
     listings: all(c, `SELECT l.id, l.kind, l.title, l.date, l.price, l.status, l.urgent, u.name AS space_name
@@ -694,7 +931,9 @@ app.get('/api/admin/overview', need('admin'), (c) => {
 
 app.post('/api/admin/users/:id/verify', need('admin'), async (c) => {
   const b = await c.req.json();
-  run(c, 'UPDATE users SET verified=? WHERE id=?', b.verified ? 1 : 0, Number(c.req.param('id')));
+  const uid = Number(c.req.param('id'));
+  run(c, "UPDATE users SET verified=?, verified_at=CASE WHEN ? = 1 THEN datetime('now') ELSE NULL END WHERE id=?", b.verified ? 1 : 0, b.verified ? 1 : 0, uid);
+  notify(c, uid, b.verified ? 'verificado' : 'verificacao_removida', Date.now(), b.verified ? 'Registro verificado' : 'Verificação removida', b.verified ? 'Seu registro no conselho foi conferido. O selo de verificado já aparece no seu perfil.' : 'A verificação do seu registro foi removida. Confira seus dados no perfil.', '/perfil');
   return c.json({ ok: true });
 });
 
@@ -708,7 +947,7 @@ app.put('/api/admin/settings', need('admin'), async (c) => {
 
 app.post('/api/admin/reset', need('admin'), async (c) => {
   const center = parseJSON(one(c, "SELECT value FROM settings WHERE key='center'")?.value, DEFAULT_CENTER);
-  for (const t of ['users', 'sessions', 'professionals', 'spaces', 'space_photos', 'listings', 'likes', 'matches', 'messages', 'ratings', 'settings']) {
+  for (const t of ['users', 'sessions', 'professionals', 'spaces', 'space_photos', 'rooms', 'documents', 'notifications', 'listings', 'likes', 'matches', 'messages', 'ratings', 'settings']) {
     c.env.db.ctx.storage.sql.exec(`DELETE FROM ${t}`);
   }
   await seedDemo(c.env.db, center);

@@ -33,3 +33,18 @@ export const spaceTypeLabel = (id) => SPACE_TYPES.find((s) => s.id === id)?.labe
 
 // Preço: L = V − V × T
 export const netFor = (price, feePct) => Math.round(price * (1 - feePct / 100) * 100) / 100;
+
+// Ficha do plantão
+export const SHIFT_TYPES = ['Turno', 'Plantão 12h', 'Plantão 24h', 'Sobreaviso', 'Diária'];
+export const SECTORS = ['Pronto atendimento', 'Ambulatório', 'Consultório', 'Enfermaria', 'UTI', 'Centro cirúrgico', 'Domiciliar'];
+export const REQUIREMENTS = ['RQE na especialidade', 'ACLS', 'PALS', 'ATLS', 'BLS', 'Experiência em PA', 'Experiência em UTI', 'CNPJ para nota fiscal'];
+export const PAY_TERMS = ['No dia do plantão', 'Em até 7 dias', 'Em até 15 dias', 'Em até 30 dias', 'Dia fixo do mês seguinte'];
+export const PAY_METHODS = ['PIX', 'PJ com nota fiscal', 'RPA'];
+export const PRICE_UNITS = [['turno', 'por turno'], ['hora', 'por hora'], ['diaria', 'por diária']];
+export const priceUnitLabel = (u) => (PRICE_UNITS.find((x) => x[0] === u) || PRICE_UNITS[0])[1];
+
+// Consulta pública de registro em cada conselho (verificação manual).
+export const COUNCIL_LOOKUP = {
+  CRM: 'https://portal.cfm.org.br/busca-medicos/', CRO: 'https://website.cfo.org.br/profissionais-cadastrados/', COREN: 'https://servicos.cofen.gov.br/consulta-publica/',
+  CRP: 'https://cadastro.cfp.org.br/', CRN: 'https://cnn.cfn.org.br/application/front-resource/get', CREFITO: 'https://www.coffito.gov.br/nsite/?page_id=2389', CRFa: 'https://www.fonoaudiologia.org.br/', CRF: 'https://www.cff.org.br/', CRBM: 'https://cfbm.gov.br/',
+};

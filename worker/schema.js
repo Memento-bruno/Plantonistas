@@ -126,7 +126,72 @@ CREATE TABLE IF NOT EXISTS settings (
   value TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS rooms (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  space_id INTEGER NOT NULL,
+  name TEXT NOT NULL,
+  area_m2 REAL,
+  equipment TEXT NOT NULL DEFAULT '[]',
+  professions TEXT NOT NULL DEFAULT '[]',
+  activities TEXT,
+  rules TEXT,
+  price REAL,
+  price_unit TEXT NOT NULL DEFAULT 'turno',
+  instant INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS documents (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  type TEXT NOT NULL,
+  number TEXT,
+  valid_until TEXT,
+  file_name TEXT,
+  data TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS notifications (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  ref TEXT NOT NULL,
+  title TEXT NOT NULL,
+  body TEXT,
+  link TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  read_at TEXT,
+  UNIQUE (user_id, kind, ref)
+);
+CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications (user_id, id);
+CREATE INDEX IF NOT EXISTS idx_documents_user ON documents (user_id);
+CREATE INDEX IF NOT EXISTS idx_rooms_space ON rooms (space_id);
+
 CREATE INDEX IF NOT EXISTS idx_listings_status ON listings (status, kind);
 CREATE INDEX IF NOT EXISTS idx_likes_listing ON likes (listing_id);
 CREATE INDEX IF NOT EXISTS idx_messages_match ON messages (match_id);
 `;
+
+// Colunas acrescentadas depois da primeira versão (bancos já existentes recebem via ALTER).
+export const COLUMNS = [
+  ['listings', 'details', 'TEXT'],
+  ['listings', 'room_id', 'INTEGER'],
+  ['listings', 'series_id', 'TEXT'],
+  ['matches', 'paid_at', 'TEXT'],
+  ['matches', 'released_at', 'TEXT'],
+  ['matches', 'checkin_at', 'TEXT'],
+  ['matches', 'checkout_at', 'TEXT'],
+  ['matches', 'no_show', 'INTEGER NOT NULL DEFAULT 0'],
+  ['matches', 'cancel_reason', 'TEXT'],
+  ['matches', 'cancelled_by', 'INTEGER'],
+  ['users', 'verified_at', 'TEXT'],
+  ['space_photos', 'room_id', 'INTEGER'],
+  ['ratings', 'criteria', 'TEXT'],
+];
+export function migrate(sql) {
+  for (const [table, col, type] of COLUMNS) {
+    const has = sql.exec(`SELECT 1 FROM pragma_table_info('${table}') WHERE name = ?`, col).toArray().length > 0;
+    if (!has) sql.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`);
+  }
+}

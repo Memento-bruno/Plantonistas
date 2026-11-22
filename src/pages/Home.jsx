@@ -31,7 +31,7 @@ export function ListingRow({ l, onClick, to, right }) {
   const inner = (
     <>
       <KindTile kind={l.kind} urgent={l.urgent} />
-      <div className="grow">
+      <div className="grow" style={{ minWidth: 0 }}>
         <div className="title clamp2">{l.title}</div>
         <div className="small" style={{ fontWeight: 600 }}>{dateBR(l.date)} · {l.start_time}–{l.end_time}</div>
         {(l.space || l.distance_km != null) && (
@@ -39,8 +39,9 @@ export function ListingRow({ l, onClick, to, right }) {
             {l.space ? l.space.name : ''}{l.space && l.distance_km != null ? ' · ' : ''}{l.distance_km != null ? km(l.distance_km) : ''}
           </div>
         )}
+        {right !== undefined && right !== null && <div style={{ marginTop: 6 }}>{right}</div>}
       </div>
-      {right !== undefined ? right : <strong className="small" style={{ color: 'var(--brand-deep)' }}>{brl(l.kind === 'plantao' ? l.pro_receives ?? l.price : l.price)}</strong>}
+      {right === undefined && <strong className="small" style={{ color: 'var(--brand-deep)' }}>{brl(l.kind === 'plantao' ? l.pro_receives ?? l.price : l.price)}</strong>}
       <span className="chev"><Icon name="chevron" size={16} /></span>
     </>
   );

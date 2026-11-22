@@ -3,6 +3,9 @@ import { Routes, Route, Navigate, NavLink, useNavigate, useLocation } from 'reac
 import { api, getToken, setToken } from './api.js';
 import Login from './pages/Login.jsx';
 import PublicListing from './pages/PublicListing.jsx';
+import Notifications from './pages/Notifications.jsx';
+import Documents from './pages/Documents.jsx';
+import Rooms from './pages/Rooms.jsx';
 import Register from './pages/Register.jsx';
 import Profile from './pages/Profile.jsx';
 import Feed from './pages/Feed.jsx';
@@ -104,6 +107,9 @@ function Authed() {
   return (
     <Routes>
       <Route path="/perfil" element={<Profile />} />
+      <Route path="/avisos" element={<Notifications />} />
+      {role !== 'admin' && <Route path="/documentos" element={<Documents />} />}
+      {role === 'space' && <Route path="/salas" element={<Rooms />} />}
       <Route path="/matches" element={<Matches />} />
       <Route path="/matches/:id" element={<MatchDetail />} />
       <Route path="/profissional/:id" element={<ProView />} />
@@ -122,21 +128,34 @@ function Authed() {
 
 function TopBar() {
   const { me, logout } = useApp();
-  const pending = usePendingMatches();
+  const unread = useUnread();
   return (
     <header className="greet">
       <div className="brandmark"><Logo size={28} /><span>Plantonistas</span></div>
       <div className="tools">
         {me.user.role !== 'admin' && (
-          <NavLink to="/matches" className="btn icon-btn" aria-label="Matches e mensagens">
+          <NavLink to="/avisos" className="btn icon-btn" aria-label={unread ? `Avisos: ${unread} novos` : 'Avisos'}>
             <Icon name="bell" />
-            {pending > 0 && <span className="badge">{pending}</span>}
+            {unread > 0 && <span className="badge">{unread}</span>}
           </NavLink>
         )}
         {me.user.role === 'admin' && <button className="icon-btn" onClick={logout} aria-label="Sair" title="Sair"><Icon name="logout" /></button>}
       </div>
     </header>
   );
+}
+
+function useUnread() {
+  const [n, setN] = useState(0);
+  const loc = useLocation();
+  useEffect(() => {
+    let alive = true;
+    const tick = () => api('/notifications/count').then((r) => alive && setN(r.unread)).catch(() => {});
+    tick();
+    const t = setInterval(tick, 30000);
+    return () => { alive = false; clearInterval(t); };
+  }, [loc.pathname]);
+  return n;
 }
 
 function usePendingMatches() {
@@ -156,7 +175,7 @@ function BottomNav() {
   const isRooms = me.profile?.space_type === 'sala_avulsa';
   const items = me.user.role === 'pro'
     ? [['/inicio', 'home', 'Início'], ['/mapa', 'map', 'Mapa'], ['/explorar', 'cards', 'Explorar'], ['/matches', 'chat', 'Matches'], ['/perfil', 'user', 'Perfil']]
-    : [['/inicio', 'home', 'Início'], ['/vagas', 'calendar', isRooms ? 'Minhas salas' : 'Escala'], ['/vagas/nova', 'plus', 'Publicar'], ['/mapa', 'map', 'Mapa', 'wide-only'], ['/matches', 'chat', isRooms ? 'Reservas' : 'Matches'], ['/perfil', 'building', 'Perfil']];
+    : [['/inicio', 'home', 'Início'], ['/vagas', 'calendar', isRooms ? 'Salas' : 'Escala'], ['/vagas/nova', 'plus', 'Publicar'], ['/mapa', 'map', 'Mapa', 'wide-only'], ['/matches', 'chat', isRooms ? 'Reservas' : 'Matches'], ['/perfil', 'building', 'Perfil']];
   return (
     <nav className="bottomnav">
       <div className="nav-brand"><Logo size={28} /><span>Plantonistas</span></div>

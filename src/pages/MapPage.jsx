@@ -72,7 +72,10 @@ function ProMap() {
       if (l.urgent) return setUrgentFor(l);
       const r = await api(`/listings/${l.id}/swipe`, { method: 'POST', body: { value: 'like' } });
       drop(l);
-      if (r.match_id) {
+      if (r.request) {
+        toast(r.instant ? 'Reserva confirmada na hora!' : 'Pedido de reserva enviado. O locador vai aprovar.');
+        if (r.instant) navigate(`/matches/${r.match_id}`);
+      } else if (r.match_id) {
         toast('Deu match! O chat está liberado.');
         navigate(`/matches/${r.match_id}`);
       } else toast('Interesse enviado. Se o espaço também curtir, vira match.');
@@ -121,7 +124,7 @@ function ProMap() {
                   <button className="btn-sm wide-only" onClick={(e) => { e.stopPropagation(); open(key(l)); }}>Detalhes</button>
                   <button className="btn-sm" onClick={(e) => { e.stopPropagation(); decline(l); }}>Recusar</button>
                   <button className={'btn-sm grow ' + (l.urgent ? 'btn-dark' : 'btn-primary')} onClick={(e) => { e.stopPropagation(); accept(l); }}>
-                    {l.urgent ? <><Icon name="bolt" size={16} /> Aceitar agora</> : <><Icon name="heart" size={16} /> Tenho interesse</>}
+                    {l.urgent ? <><Icon name="bolt" size={16} /> Aceitar agora</> : <><Icon name="heart" size={16} /> {l.kind === 'sala' ? 'Pedir reserva' : 'Tenho interesse'}</>}
                   </button>
                 </div>
               </div>
@@ -147,7 +150,7 @@ function ProMap() {
           <div className="row" style={{ marginTop: 12 }}>
             <button onClick={() => { setDetailId(null); decline(detail); }}>Recusar</button>
             <button className={'grow ' + (detail.urgent ? 'btn-dark' : 'btn-primary')} onClick={() => { setDetailId(null); accept(detail); }}>
-              {detail.urgent ? <><Icon name="bolt" size={18} /> Aceitar agora</> : <><Icon name="heart" size={18} /> Tenho interesse</>}
+              {detail.urgent ? <><Icon name="bolt" size={18} /> Aceitar agora</> : <><Icon name="heart" size={18} /> {detail.kind === 'sala' ? 'Pedir reserva' : 'Tenho interesse'}</>}
             </button>
           </div>
           <button className="btn-ghost" style={{ width: '100%', marginTop: 6 }} onClick={() => setDetailId(null)}>Fechar</button>

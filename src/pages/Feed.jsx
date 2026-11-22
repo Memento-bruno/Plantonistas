@@ -68,7 +68,8 @@ export default function Feed() {
     setHistory((h) => [...h.slice(-19), { l, kind, value }]);
     try {
       const r = await api(`/listings/${l.id}/swipe`, { method: 'POST', body: { value, counter_offer: counterOffer } });
-      if (r.match_id) setMatchPop({ id: r.match_id, l });
+      if (r.request) toast(r.instant ? 'Reserva confirmada na hora! Veja em Matches.' : 'Pedido de reserva enviado. O locador vai aprovar.');
+      else if (r.match_id) setMatchPop({ id: r.match_id, l });
       else if (value === 'like') toast(counterOffer ? `Contraproposta de ${brl(counterOffer)} enviada.` : 'Interesse enviado! Se o espaço também curtir, vira match.');
     } catch (e) {
       toast(e.message);
@@ -138,7 +139,7 @@ export default function Feed() {
                 <Icon name="money" size={20} />
               </button>
             )}
-            <button className="round like" title="Tenho interesse" aria-label="Tenho interesse" onClick={() => swipe(top, 'like')}><Icon name="heart" size={30} style={{ fill: '#fff' }} /></button>
+            <button className="round like" title={kind === 'sala' ? 'Pedir reserva' : 'Tenho interesse'} aria-label={kind === 'sala' ? 'Pedir reserva' : 'Tenho interesse'} onClick={() => swipe(top, 'like')}><Icon name="heart" size={30} style={{ fill: '#fff' }} /></button>
           </div>
         </>
       )}
@@ -236,7 +237,7 @@ export default function Feed() {
           </div>
           <div className="row" style={{ marginTop: 12 }}>
             <button className="grow" onClick={() => { swipe(detail, 'pass'); setDetail(null); }}>Passar</button>
-            <button className="grow btn-primary" onClick={() => { swipe(detail, 'like'); setDetail(null); }}><Icon name="heart" size={18} /> Tenho interesse</button>
+            <button className="grow btn-primary" onClick={() => { swipe(detail, 'like'); setDetail(null); }}><Icon name="heart" size={18} /> {detail.kind === 'sala' ? 'Pedir reserva' : 'Tenho interesse'}</button>
           </div>
         </Modal>
       )}

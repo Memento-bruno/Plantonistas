@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import L from 'leaflet';
 import { brl, dateBR, km, initials } from './api.js';
-import { professionLabel, spaceTypeLabel } from './shared/catalog.js';
+import { professionLabel, spaceTypeLabel, priceUnitLabel } from './shared/catalog.js';
 import Icon from './icons.jsx';
 
 const TILE = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
@@ -196,7 +196,7 @@ export function DateStrip({ value, onChange, days = 14, counts, allowAll }) {
         </button>
       )}
       {list.map((x) => (
-        <button type="button" key={x.iso} className={'dateitem' + (value === x.iso ? ' on' : '')} onClick={() => onChange(x.iso)}>
+        <button type="button" key={x.iso} className={'dateitem' + ((Array.isArray(value) ? value.includes(x.iso) : value === x.iso) ? ' on' : '')} aria-pressed={Array.isArray(value) ? value.includes(x.iso) : value === x.iso} onClick={() => onChange(x.iso)}>
           <span className="w">{x.w}</span>
           <span className="d">{x.d}</span>
           <span className={'dot' + (counts && counts[x.iso] ? '' : ' none')} />
@@ -294,6 +294,38 @@ export function shrinkImage(file, max = 1280, quality = 0.8) {
   });
 }
 
+// Ficha da vaga: o que o profissional precisa saber antes de aceitar.
+export function ListingSheet({ l }) {
+  const d = l.details || {};
+  const r = l.room;
+  const rows = [];
+  if (l.kind === 'plantao') {
+    if (d.shift_type) rows.push(['Tipo', d.shift_type]);
+    if (d.sector) rows.push(['Setor', d.sector]);
+    if (d.team) rows.push(['Equipe', d.team]);
+    if (d.pay_term || d.pay_method) rows.push(['Pagamento', [d.pay_method, d.pay_term].filter(Boolean).join(' · ')]);
+  } else {
+    if (r) rows.push(['Sala', `${r.name}${r.area_m2 ? ` · ${r.area_m2} m²` : ''}`]);
+    rows.push(['Preço', `${brl(l.price)} ${priceUnitLabel(d.price_unit)}`]);
+    if (r?.professions?.length) rows.push(['Aceita', r.professions.map(professionLabel).join(', ')]);
+    if (r?.activities) rows.push(['Atividades', r.activities]);
+    if (d.cleaning_min) rows.push(['Limpeza', `${d.cleaning_min} min entre turnos`]);
+  }
+  const perks = l.kind === 'plantao' ? [d.rest && 'Sala de descanso', d.meal && 'Alimentação', d.parking && 'Estacionamento'].filter(Boolean) : [d.instant && 'Reserva instantânea para verificados'].filter(Boolean);
+  const reqs = d.requirements || [];
+  const equip = r?.equipment || [];
+  if (!rows.length && !perks.length && !reqs.length && !equip.length && !r?.rules) return null;
+  return (
+    <div className="sheetbox">
+      <div className="k">{l.kind === 'plantao' ? 'Ficha do plantão' : 'Ficha da sala'}</div>
+      {rows.length > 0 && <dl className="kv">{rows.map(([k, v]) => <React.Fragment key={k}><dt>{k}</dt><dd>{v}</dd></React.Fragment>)}</dl>}
+      {(perks.length > 0 || equip.length > 0) && <div className="chips">{[...perks, ...equip].map((x) => <span key={x} className="chip ok">{x}</span>)}</div>}
+      {reqs.length > 0 && <div><div className="tiny muted" style={{ margin: '4px 0' }}>Exigências</div><div className="chips">{reqs.map((x) => <span key={x} className="chip warn">{x}</span>)}</div></div>}
+      {r?.rules && <p className="small" style={{ margin: 0 }}><span className="muted">Regras da casa: </span>{r.rules}</p>}
+    </div>
+  );
+}
+
 export function ListingCardContent({ l, feePct }) {
   const cover = l.space?.photos?.[0];
   const heroClass = 'hero' + (l.kind === 'sala' ? ' sala' : '') + (l.urgent ? ' urgent' : '') + (cover ? ' has-photo' : '');
@@ -320,7 +352,7 @@ export function ListingCardContent({ l, feePct }) {
       <div className="body stack">
         <div className="row between">
           <div>
-            <div className="tiny muted">{l.kind === 'plantao' ? 'Você recebe' : 'Você paga'}</div>
+            <div className="tiny muted">{l.kind === 'plantao' ? 'Você recebe' : `Você paga ${priceUnitLabel(l.details?.price_unit)}`}</div>
             <div className="bigprice">{brl(youGet)}</div>
           </div>
           <div className="row" style={{ gap: 6 }}><RatingChip rating={l.space?.rating} /></div>
@@ -330,6 +362,7 @@ export function ListingCardContent({ l, feePct }) {
           <div><div className="k">{l.kind === 'plantao' ? 'Especialidade' : 'Duração'}</div><div className="v">{l.kind === 'plantao' ? l.specialty || 'Qualquer' : `${l.start_time}–${l.end_time}`}</div></div>
           <div><div className="k">{l.kind === 'plantao' ? 'Agendados' : 'Espaço'}</div><div className="v">{l.kind === 'plantao' ? (l.patients ? `${l.patients} pac.` : '—') : spaceTypeLabel(l.space?.space_type)}</div></div>
         </div>
+        <ListingSheet l={l} />
         {l.space?.photos?.length > 0 && (
           <div>
             <div className="tiny muted" style={{ marginBottom: 6 }}>Fotos do local</div>
@@ -338,7 +371,7 @@ export function ListingCardContent({ l, feePct }) {
         )}
         <PriceBox kind={l.kind} price={l.price} feePct={feePct} perspective="pro" />
         {l.description && <p className="small">{l.description}</p>}
-        {l.space?.structure?.length > 0 && (
+        {l.kind === 'sala' && !l.room && l.space?.structure?.length > 0 && (
           <div className="chips">{l.space.structure.map((s) => <span key={s} className="chip gray">{s}</span>)}</div>
         )}
         {l.space && (

@@ -16,6 +16,7 @@ export default function MatchDetail() {
   const [stars, setStars] = useState(0);
   const [comment, setComment] = useState('');
   const [cancelling, setCancelling] = useState(false);
+  const [paying, setPaying] = useState(false);
   const chatRef = useRef(null);
   const chatCard = useRef(null);
   const isPro = me.user.role === 'pro';
@@ -124,13 +125,35 @@ export default function MatchDetail() {
             <span>{brl(m.price.net)}</span>
           </div>
         </div>
-        {m.status === 'confirmado' && <p className="small muted row" style={{ gap: 6, alignItems: 'flex-start' }}><Icon name="shield" size={16} /> Valor travado. Na versão final, o pagamento fica retido na plataforma e é liberado via PIX após o {isPlantao ? 'plantão' : 'uso da sala'}.</p>}
+        {['confirmado', 'concluido'].includes(m.status) && (() => {
+          const iPay = (m.payment.payer === 'pro') === isPro;
+          const st = m.payment.status;
+          const [txt, cls] = { pendente: ['Pagamento pendente', 'warn'], atrasado: ['Pagamento atrasado', 'urgent'], retido: ['Pago e retido pela plataforma', 'ok'], repassado: ['Pago e repassado', 'ok'] }[st] || ['', 'gray'];
+          return (
+            <div className="sheetbox">
+              <div className="row between"><span className="k">Pagamento por PIX (simulado)</span><span className={'chip ' + cls}>{txt}</span></div>
+              {['pendente', 'atrasado'].includes(st) && iPay && (
+                paying ? (
+                  <div className="stack" style={{ gap: 8 }}>
+                    <div className="small">PIX copia e cola de <strong>{brl(m.price.agreed)}</strong>:</div>
+                    <code className="pixcode">00020126580014br.gov.bcb.pix0136plantonistas-demo-{m.id}5204000053039865802BR5912PLANTONISTAS6009SAO PAULO6304DEMO</code>
+                    <button className="btn-dark btn-block" onClick={async () => { await act('pay', 'Pagamento registrado. O valor fica retido até a conclusão.'); setPaying(false); }}>Já paguei</button>
+                  </div>
+                ) : <button className="btn-primary btn-block" onClick={() => setPaying(true)}><Icon name="money" size={18} /> Pagar {brl(m.price.agreed)} por PIX</button>
+              )}
+              {['pendente', 'atrasado'].includes(st) && !iPay && <p className="small muted" style={{ margin: 0 }}>{other.name} ainda não pagou. O valor fica retido na plataforma e é repassado a você depois da conclusão.</p>}
+              {st === 'retido' && <p className="small muted" style={{ margin: 0 }}>O valor está guardado na plataforma e é repassado {iPay ? `a ${other.name}` : 'a você'} depois da conclusão.</p>}
+              {st === 'repassado' && <p className="small muted" style={{ margin: 0 }}>{iPay ? `${other.name} recebeu` : 'Você recebeu'} {brl(m.price.net)}.</p>}
+            </div>
+          );
+        })()}
+        {false && <p className="small muted row" style={{ gap: 6, alignItems: 'flex-start' }}><Icon name="shield" size={16} /> Valor travado. Na versão final, o pagamento fica retido na plataforma e é liberado via PIX após o {isPlantao ? 'plantão' : 'uso da sala'}.</p>}
         {m.status === 'match' && !isPro && (
           <button className="btn-dark btn-block btn-lg" onClick={() => act('confirm', isPlantao ? 'Plantão confirmado!' : 'Reserva confirmada!')}>
-            <Icon name="check" /> Confirmar {isPlantao ? 'plantão' : 'reserva'}
+            <Icon name="check" /> {isPlantao ? 'Confirmar plantão' : 'Aprovar reserva'}
           </button>
         )}
-        {m.status === 'match' && isPro && <div className="notice small">Aguardando o espaço confirmar. Combine os detalhes pelo chat.</div>}
+        {m.status === 'match' && isPro && <div className="notice small">{isPlantao ? 'Aguardando o espaço confirmar. Combine os detalhes pelo chat.' : 'Pedido enviado. Aguardando o locador aprovar a reserva.'}</div>}
         {confirmed && !m.ended && <div className="notice small">Concluir e avaliar ficam disponíveis depois do fim do {isPlantao ? 'plantão' : 'horário reservado'} ({endsLabel}).</div>}
         {confirmed && m.ended && !isPro && <button className="btn-block" onClick={() => act('complete', 'Marcado como concluído.')}>Marcar como concluído</button>}
         {['confirmado', 'concluido'].includes(m.status) && m.ended && (

@@ -4,12 +4,15 @@ import { api, brl, km } from '../api.js';
 import { professionLabel } from '../shared/catalog.js';
 import { Avatar, RatingChip, VerifiedChip } from '../components.jsx';
 import Icon from '../icons.jsx';
+import { DocList } from './Documents.jsx';
+import { useApp } from '../App.jsx';
 
 export default function ProView() {
   const { id } = useParams();
   const navigate = useNavigate();
   const [p, setP] = useState(null);
   const [error, setError] = useState(null);
+  const { toast } = useApp();
   useEffect(() => { api(`/pros/${id}`).then(setP).catch((e) => setError(e.message)); }, [id]);
   if (error) return <div className="error">{error}</div>;
   if (!p) return <div className="empty">Carregando…</div>;
@@ -24,7 +27,7 @@ export default function ProView() {
         </div>
         <div className="row wrap" style={{ justifyContent: 'center', gap: 6 }}>
           <RatingChip rating={p.rating} />
-          <VerifiedChip verified={p.verified} label="Registro verificado" />
+          <VerifiedChip verified={p.verified} label={`${p.council}-${p.reg_uf} verificado`} />
         </div>
         <div className="chips" style={{ justifyContent: 'center' }}>{p.specialties.map((s) => <span key={s} className="chip">{s}</span>)}</div>
         {p.bio && <p className="small">{p.bio}</p>}
@@ -44,8 +47,14 @@ export default function ProView() {
           {p.phone && <><dt>Telefone</dt><dd>{p.phone}</dd></>}
           {p.email && <><dt>E-mail</dt><dd>{p.email}</dd></>}
         </dl>
-        {!p.phone && <p className="small muted row" style={{ gap: 6 }}><Icon name="shield" size={15} /> Contatos liberados depois do match. A localização exata nunca é exibida.</p>}
+        {!p.phone && <p className="small muted row" style={{ gap: 6 }}><Icon name="shield" size={15} /> Contatos e documentos liberados depois do match. A localização exata nunca é exibida.</p>}
       </div>
+      {p.documents && (
+        <div className="card stack">
+          <h3 style={{ margin: 0 }}>Documentos</h3>
+          {p.documents.length === 0 ? <p className="small muted" style={{ margin: 0 }}>Este profissional ainda não enviou documentos.</p> : <DocList items={p.documents} toast={toast} />}
+        </div>
+      )}
     </div>
   );
 }
