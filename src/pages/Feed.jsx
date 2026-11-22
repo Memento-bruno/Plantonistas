@@ -14,7 +14,8 @@ export default function Feed() {
   const [data, setData] = useState(null);
   const [showAll, setShowAll] = useState(false);
   const [view, setView] = useState('cards');
-  const [day, setDay] = useState(null);
+  const [day, setDay] = useState(params.get('dia'));
+  const [sort, setSort] = useState('perto');
   const [error, setError] = useState(null);
   const [counterFor, setCounterFor] = useState(null);
   const [counter, setCounter] = useState('');
@@ -30,7 +31,13 @@ export default function Feed() {
 
   const feePct = me.fee_pct;
   const counts = useMemo(() => (data?.items || []).reduce((m, l) => ({ ...m, [l.date]: (m[l.date] || 0) + 1 }), {}), [data]);
-  const items = (data?.items || []).filter((l) => !day || l.date === day);
+  const SORTS = {
+    perto: null, // ordem do servidor: urgentes, interessadas em você, mais perto
+    valor: (a, b) => b.price - a.price,
+    cedo: (a, b) => (a.date + a.start_time).localeCompare(b.date + b.start_time),
+  };
+  const filtered = (data?.items || []).filter((l) => !day || l.date === day);
+  const items = SORTS[sort] ? [...filtered].sort(SORTS[sort]) : filtered;
   const top = items[0];
 
   const removeItem = (id) => setData((d) => ({ ...d, items: d.items.filter((x) => x.id !== id) }));
@@ -65,6 +72,12 @@ export default function Feed() {
         <button className={kind === 'sala' ? 'on' : ''} onClick={() => { setParams({ tipo: 'sala' }); setDay(null); }}><Icon name="door" size={16} /> Salas</button>
       </div>
       <DateStrip value={day} onChange={setDay} counts={counts} allowAll days={14} />
+
+      <div className="pills">
+        {[['perto', 'Mais perto'], ['valor', 'Maior valor'], ['cedo', 'Mais cedo']].map(([id, label]) => (
+          <button key={id} className={'pill' + (sort === id ? ' on' : '')} onClick={() => setSort(id)}>{label}</button>
+        ))}
+      </div>
 
       <div className="row between">
         <div className="small muted">

@@ -71,7 +71,7 @@ export default function App() {
 
   return (
     <Ctx.Provider value={ctx}>
-      <div className="app">
+      <div className={'app' + (me && me.user.role !== 'admin' ? ' has-nav' : '')}>
         {me && <TopBar />}
         <main>
           <Routes>
@@ -156,6 +156,7 @@ function BottomNav() {
     : [['/inicio', 'home', 'Início'], ['/mapa', 'map', 'Mapa'], ['/vagas/nova', 'plus', 'Publicar'], ['/matches', 'chat', 'Matches'], ['/perfil', 'building', 'Perfil']];
   return (
     <nav className="bottomnav">
+      <div className="nav-brand"><Logo size={28} /><span>Plantonistas</span></div>
       {items.map(([to, ico, label]) => (
         <NavLink key={to} to={to} end>
           <span className="ico"><Icon name={ico} size={20} /></span>

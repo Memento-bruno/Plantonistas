@@ -44,7 +44,7 @@ export default function Login() {
   };
 
   return (
-    <div className="welcome">
+    <div className="welcome wide">
       <div className="row between enter">
         <div className="brandmark"><Logo size={30} /><span style={{ fontSize: '1.1rem' }}>Plantonistas</span></div>
         <button className="btn-sm" onClick={() => setMode('demos')}><Icon name="cards" size={16} /> Demos</button>
@@ -52,20 +52,24 @@ export default function Login() {
 
       <div className="blobs" aria-hidden="true"><span /><span /><span /></div>
 
-      <div className="enter" style={{ animationDelay: '80ms' }}><HeroScene /></div>
-
-      <h1 className="display enter" style={{ animationDelay: '220ms' }}>
-        Encontre <RotatingWord words={['plantões', 'salas', 'profissionais']} /><br />perto de você
-      </h1>
-      <p className="muted enter" style={{ animationDelay: '360ms' }}>Clínicas encontram quem cobre a agenda do dia. Profissionais escolhem onde e por quanto atender. Donos de consultório ocupam as salas paradas.</p>
-
-      <div className="stack enter" style={{ marginTop: 20, animationDelay: '480ms' }}>
-        <Link to="/cadastro" className="btn btn-dark btn-block btn-lg shine">Começar agora <Icon name="chevron" size={18} /></Link>
-        <button className="btn-block btn-lg" onClick={() => setMode('login')}>Já tenho conta</button>
+      <div className="hero-grid">
+        <div className="hero-art enter" style={{ animationDelay: '80ms' }}><HeroScene /></div>
+        <div className="hero-copy">
+          <h1 className="display enter" style={{ animationDelay: '220ms' }}>
+            Encontre <RotatingWord words={['plantões', 'salas', 'profissionais']} /><br />perto de você
+          </h1>
+          <p className="muted enter lead" style={{ animationDelay: '360ms' }}>Clínicas encontram quem cobre a agenda do dia. Profissionais escolhem onde e por quanto atender. Donos de consultório ocupam as salas paradas.</p>
+          <div className="hero-cta enter" style={{ animationDelay: '480ms' }}>
+            <Link to="/cadastro" className="btn btn-dark btn-block btn-lg shine">Começar agora <Icon name="chevron" size={18} /></Link>
+            <button className="btn-block btn-lg" onClick={() => setMode('login')}>Já tenho conta</button>
+          </div>
+        </div>
       </div>
 
+      <div className="aud-wrap">
       <Reveal><div className="section-title"><h2>Para quem é</h2></div></Reveal>
       <Reveal delay={80}><Audiences /></Reveal>
+      </div>
 
       <div style={{ height: 24 }} />
 
