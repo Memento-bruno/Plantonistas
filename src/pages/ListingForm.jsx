@@ -34,6 +34,7 @@ export default function ListingForm() {
   const [weeks, setWeeks] = useState(0);
   const [rooms, setRooms] = useState([]);
   const copyId = !id && params.get('copiar');
+  const units = me.profile?.policy?.units || [];
   const setD = (k, v) => setF((s) => ({ ...s, details: { ...s.details, [k]: v } }));
   const [custom, setCustom] = useState(urgentNow);
   const [error, setError] = useState(null);
@@ -217,6 +218,17 @@ export default function ListingForm() {
           <input type="number" inputMode="decimal" min="0" step="any" value={f.price} onChange={set('price')} required />
         </label>
         {Number(f.price) > 0 && <PriceBox kind={f.kind} price={Number(f.price)} feePct={me.fee_pct} perspective="space" />}
+        {units.length > 0 && (
+          <label className="field">Unidade
+            <select value={f.details.unit || ''} onChange={(e) => setD('unit', e.target.value)}><option value="">Não informar</option>{units.map((x) => <option key={x}>{x}</option>)}</select>
+          </label>
+        )}
+        {isPlantao && !f.urgent && (
+          <label className="row" style={{ cursor: 'pointer', alignItems: 'flex-start', gap: 12 }}>
+            <input type="checkbox" checked={!!f.details.team_first} onChange={(e) => setD('team_first', e.target.checked)} style={{ marginTop: 3 }} />
+            <span><strong className="row" style={{ gap: 4 }}><Icon name="star" size={16} /> Oferecer primeiro à equipe fixa</strong><span className="small muted">Nas primeiras 2 horas só os seus profissionais favoritos veem a vaga. Depois ela abre para todos.</span></span>
+          </label>
+        )}
         {isPlantao && (
           <label className="row" style={{ cursor: 'pointer', alignItems: 'flex-start', gap: 12 }}>
             <input type="checkbox" checked={!!f.urgent} onChange={set('urgent')} style={{ marginTop: 3 }} />

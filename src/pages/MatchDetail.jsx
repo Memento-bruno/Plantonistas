@@ -3,9 +3,23 @@ import { Link, useParams } from 'react-router-dom';
 import { api, brl, dateBR } from '../api.js';
 import { useApp } from '../App.jsx';
 import { professionLabel, spaceTypeLabel } from '../shared/catalog.js';
-import { Avatar, Stars, RatingChip, VerifiedChip, ReasonModal } from '../components.jsx';
+import { Avatar, Stars, RatingChip, VerifiedChip, ReasonModal, Modal, CANCEL_POLICY } from '../components.jsx';
 import { MATCH_STATUS } from './Matches.jsx';
 import Icon from '../icons.jsx';
+
+const hm = (ts) => new Date(ts.replace(' ', 'T') + 'Z').toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+const CRITERIA = {
+  'pro-plantao': ['Pagamento em dia', 'Estrutura', 'Equipe'],
+  'pro-sala': ['Limpeza', 'Estrutura', 'Fiel ao anúncio'],
+  'space-plantao': ['Pontualidade', 'Postura', 'Técnica'],
+  'space-sala': ['Pontualidade', 'Cuidado com a sala', 'Cumpriu as regras'],
+};
+const CHECKOUT = {
+  plantao: ['Pendências passadas à equipe', 'Prontuários e registros concluídos', 'Sala e materiais organizados'],
+  sala: ['Sala limpa e organizada', 'Equipamentos desligados', 'Resíduos descartados no local certo'],
+  // Consultório odontológico: itens de biossegurança exigidos pela vigilância sanitária.
+  odonto: ['Instrumentais lavados e encaminhados à esterilização', 'Perfurocortantes no coletor rígido', 'Superfícies e cadeira desinfetadas'],
+};
 
 export default function MatchDetail() {
   const { id } = useParams();
@@ -17,11 +31,16 @@ export default function MatchDetail() {
   const [comment, setComment] = useState('');
   const [cancelling, setCancelling] = useState(false);
   const [paying, setPaying] = useState(false);
+  const [crit, setCrit] = useState({});
+  const [checkout, setCheckout] = useState(null); // itens marcados na passagem
+  const [note, setNote] = useState('');
+  const [handing, setHanding] = useState(false);
+  const [busy, setBusy] = useState(false);
   const chatRef = useRef(null);
   const chatCard = useRef(null);
   const isPro = me.user.role === 'pro';
 
-  const load = () => api(`/matches/${id}`).then((r) => { setM(r); if (r.my_rating) setStars(r.my_rating); }).catch((e) => setError(e.message));
+  const load = () => api(`/matches/${id}`).then((r) => { setM(r); if (r.my_rating) setStars(r.my_rating); setCrit(r.my_criteria || {}); }).catch((e) => setError(e.message));
   useEffect(() => {
     load();
     const t = setInterval(() => api(`/matches/${id}`).then(setM).catch(() => {}), 4000);
@@ -37,9 +56,9 @@ export default function MatchDetail() {
     await api(`/matches/${id}/messages`, { method: 'POST', body: { body } }).catch((err) => toast(err.message));
     load();
   };
-  const act = async (path, msg) => {
+  const act = async (path, msg, body) => {
     try {
-      await api(`/matches/${id}/${path}`, { method: 'POST' });
+      await api(`/matches/${id}/${path}`, { method: 'POST', body });
       toast(msg);
       load();
     } catch (e) {
@@ -52,6 +71,38 @@ export default function MatchDetail() {
       await api(`/matches/${id}/rate`, { method: 'POST', body: { stars: n, comment: withComment ? comment.trim() : undefined } });
       toast(withComment ? 'Comentário enviado. Obrigado!' : 'Avaliação enviada. Obrigado!');
       if (withComment) setComment('');
+    } catch (e) {
+      toast(e.message);
+    }
+  };
+  const rateCrit = async (k, v) => {
+    const next = { ...crit, [k]: v };
+    setCrit(next);
+    const vals = Object.values(next);
+    const overall = stars || Math.round(vals.reduce((a, b) => a + b, 0) / vals.length);
+    setStars(overall);
+    await api(`/matches/${id}/rate`, { method: 'POST', body: { stars: overall, criteria: next } }).catch((e) => toast(e.message));
+  };
+  // Check-in confere a posição do aparelho com o endereço do local.
+  const checkin = () => {
+    setBusy(true);
+    const go = async (pos) => {
+      await act('checkin', 'Check-in feito. O espaço foi avisado.', pos ? { lat: pos.coords.latitude, lng: pos.coords.longitude } : {});
+      setBusy(false);
+    };
+    if (!navigator.geolocation) return go(null);
+    navigator.geolocation.getCurrentPosition(go, () => go(null), { enableHighAccuracy: true, timeout: 8000 });
+  };
+  const doCheckout = async () => {
+    await act('checkout', 'Check-out feito.', { checklist: checkout, note: note.trim() || undefined });
+    setCheckout(null);
+    setNote('');
+  };
+  const handoffDecide = async (body, msg) => {
+    try {
+      await api(`/handoffs/${m.handoff.id}/decide`, { method: 'POST', body });
+      toast(msg);
+      load();
     } catch (e) {
       toast(e.message);
     }
@@ -77,6 +128,12 @@ export default function MatchDetail() {
   const thing = isPlantao ? 'plantão' : 'reserva';
   const confirmed = m.status === 'confirmado';
   const endsLabel = new Date(m.ends_at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  const critKeys = CRITERIA[`${isPro ? 'pro' : 'space'}-${l.kind}`];
+  const isOdonto = (l.room?.equipment || []).some((x) => /odonto|autoclave/i.test(x));
+  const checkItems = [...CHECKOUT[l.kind], ...(isOdonto ? CHECKOUT.odonto : [])];
+  const started = new Date() >= new Date(m.starts_at);
+  const h = m.handoff;
+  const policy = CANCEL_POLICY[m.space.policy?.cancel || 'moderada'];
   const mapsUrl = m.space.address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${m.space.address}, ${m.space.city_label || ''}`)}` : null;
 
   return (
@@ -147,6 +204,44 @@ export default function MatchDetail() {
             </div>
           );
         })()}
+        {confirmed && (
+          <div className="sheetbox">
+            <div className="row between">
+              <span className="k">Presença</span>
+              <span className={'chip ' + (m.checkout_at ? 'ok' : m.checkin_at ? 'ok' : 'gray')}>
+                {m.checkout_at ? `Entrada ${hm(m.checkin_at)} · saída ${hm(m.checkout_at)}` : m.checkin_at ? `Check-in às ${hm(m.checkin_at)}` : 'Sem check-in'}
+              </span>
+            </div>
+            {isPro && !m.checkin_at && !m.ended && <button className="btn-dark btn-block" disabled={busy} onClick={checkin}><Icon name="pin" size={18} /> {busy ? 'Conferindo sua localização…' : 'Fazer check-in no local'}</button>}
+            {isPro && !m.checkin_at && !m.ended && <p className="tiny muted" style={{ margin: 0 }}>Abre 1 hora antes do início e funciona a até 500 m do endereço. Nas contas de demonstração a distância não é conferida.</p>}
+            {isPro && m.checkin_at && !m.checkout_at && <button className="btn-block" onClick={() => setCheckout([])}><Icon name="check" size={18} /> Fazer check-out</button>}
+            {!isPro && !m.checkin_at && <p className="small muted" style={{ margin: 0 }}>{other.name} ainda não registrou a chegada.</p>}
+            {!isPro && !m.checkin_at && started && <button className="btn-sm btn-danger" onClick={() => act('no-show', isPlantao ? 'Falta registrada. A vaga foi reaberta como urgente.' : 'Falta registrada.')}>Não compareceu</button>}
+          </div>
+        )}
+        {h && (
+          <div className="sheetbox">
+            <div className="row between"><span className="k">Repasse a um colega</span><span className={'chip ' + (h.status === 'aceito' ? 'warn' : 'gray')}>{h.status === 'aceito' ? 'Aguardando aprovação' : 'Procurando substituto'}</span></div>
+            {h.to ? (
+              <div className="small">
+                <strong>{h.to.name}</strong> · {h.to.council} {h.to.reg_number}/{h.to.reg_uf}{h.to.verified ? ' · verificado' : ''}{h.to.rating?.avg ? ` · ${String(h.to.rating.avg).replace('.', ',')}★` : ''}
+                {!isPro && <> · <Link to={`/profissional/${h.to.id}`}>ver currículo</Link></>}
+              </div>
+            ) : <p className="small muted" style={{ margin: 0 }}>{isPro ? 'Os colegas compatíveis foram avisados. Você segue responsável pelo plantão até o espaço aprovar o substituto.' : `${other.name} segue responsável pelo plantão até você aprovar um substituto.`}</p>}
+            {!isPro && h.status === 'aceito' && (
+              <div className="row">
+                <button className="grow" onClick={() => handoffDecide({ approve: false }, 'Substituição recusada.')}>Recusar</button>
+                <button className="grow btn-dark" onClick={() => handoffDecide({ approve: true }, 'Substituição aprovada. O plantão passou para o colega.')}>Aprovar substituto</button>
+              </div>
+            )}
+            {isPro && h.from_pro === me.user.id && <button className="btn-sm btn-ghost" onClick={() => handoffDecide({ cancel: true }, 'Repasse cancelado. O plantão continua com você.')}>Desistir do repasse</button>}
+          </div>
+        )}
+        {!isPlantao && open && (
+          <p className="small muted" style={{ margin: 0 }}>
+            Cancelamento {policy[0].toLowerCase()}: {policy[1]}{m.space.policy?.deposit > 0 ? ` Caução de ${brl(m.space.policy.deposit)}.` : ''}{m.terms_accepted_at ? ` Termo de cessão aceito em ${new Date(m.terms_accepted_at.replace(' ', 'T') + 'Z').toLocaleDateString('pt-BR')}.` : ''}
+          </p>
+        )}
         {false && <p className="small muted row" style={{ gap: 6, alignItems: 'flex-start' }}><Icon name="shield" size={16} /> Valor travado. Na versão final, o pagamento fica retido na plataforma e é liberado via PIX após o {isPlantao ? 'plantão' : 'uso da sala'}.</p>}
         {m.status === 'match' && !isPro && (
           <button className="btn-dark btn-block btn-lg" onClick={() => act('confirm', isPlantao ? 'Plantão confirmado!' : 'Reserva confirmada!')}>
@@ -162,6 +257,11 @@ export default function MatchDetail() {
               <span className="small">Avalie {isPro ? 'o espaço' : 'o profissional'}</span>
               <Stars value={stars} onChange={(n) => rate(n)} />
             </div>
+            <div className="critgrid">
+              {critKeys.map((k) => (
+                <div key={k} className="row between"><span className="small muted">{k}</span><Stars value={crit[k] || 0} onChange={(n) => rateCrit(k, n)} /></div>
+              ))}
+            </div>
             {stars > 0 && (
               <form className="composer" onSubmit={(e) => { e.preventDefault(); if (comment.trim()) rate(stars, true); }}>
                 <input className="grow" value={comment} onChange={(e) => setComment(e.target.value)} maxLength={500} aria-label="Comentário da avaliação" placeholder="Comentário (opcional)" />
@@ -172,6 +272,7 @@ export default function MatchDetail() {
         )}
         <div className="row between">
           {!isPro ? <Link to={`/profissional/${m.pro.id}`} className="small row" style={{ gap: 4 }}><Icon name="file" size={15} /> Ver currículo</Link> : <span />}
+          {isPro && isPlantao && confirmed && !started && !h && <button className="btn-sm btn-ghost" onClick={() => setHanding(true)}><Icon name="users" size={15} /> Repassar a um colega</button>}
           {['match', 'confirmado'].includes(m.status) && (
             <button className="btn-sm btn-ghost btn-danger" onClick={() => setCancelling(true)}>Cancelar {confirmed ? thing : isPlantao ? 'match' : 'pedido'}</button>
           )}
@@ -197,6 +298,48 @@ export default function MatchDetail() {
         )}
       </div>
 
+      {checkout && (
+        <Modal onClose={() => setCheckout(null)}>
+          <div className="stack">
+            <h2 style={{ margin: 0 }}>Check-out</h2>
+            <p className="small muted" style={{ margin: 0 }}>{isPlantao ? 'Confira a passagem do plantão antes de sair.' : 'Confira a devolução da sala antes de sair.'} O espaço recebe este registro na conversa.</p>
+            {checkItems.map((it) => (
+              <label key={it} className="row small" style={{ gap: 8, alignItems: 'flex-start' }}>
+                <input type="checkbox" style={{ width: 'auto', marginTop: 3 }} checked={checkout.includes(it)} onChange={(e) => setCheckout((c) => (e.target.checked ? [...c, it] : c.filter((x) => x !== it)))} />
+                <span>{it}</span>
+              </label>
+            ))}
+            <label className="field">Observações (opcional)
+              <textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={400} placeholder={isPlantao ? 'Pendências, pacientes em observação…' : 'Algo quebrado ou faltando?'} />
+            </label>
+            <div className="row">
+              <button className="grow" onClick={() => setCheckout(null)}>Voltar</button>
+              <button className="grow btn-dark" disabled={checkout.length < checkItems.length} onClick={doCheckout}>Confirmar saída</button>
+            </div>
+          </div>
+        </Modal>
+      )}
+      {handing && (
+        <Modal onClose={() => setHanding(false)}>
+          <div className="stack">
+            <h2 style={{ margin: 0 }}>Repassar este plantão?</h2>
+            <p className="small muted" style={{ margin: 0 }}>Colegas da mesma profissão, verificados e sem choque de horário recebem o pedido. Quem aceitar precisa ser aprovado por {other.name}. Até lá o plantão continua sendo seu. O valor combinado não muda.</p>
+            <label className="field">Recado para os colegas (opcional)
+              <textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} placeholder="Ex.: imprevisto familiar, plantão tranquilo" />
+            </label>
+            <div className="row">
+              <button className="grow" onClick={() => setHanding(false)}>Voltar</button>
+              <button className="grow btn-dark" onClick={async () => {
+                try {
+                  const r = await api(`/matches/${id}/handoff`, { method: 'POST', body: { note: note.trim() } });
+                  toast(r.notified ? `Pedido enviado a ${r.notified} ${r.notified === 1 ? 'colega' : 'colegas'}.` : 'Pedido aberto. Nenhum colega compatível por perto agora.');
+                  setHanding(false); setNote(''); load();
+                } catch (e) { toast(e.message); }
+              }}>Pedir repasse</button>
+            </div>
+          </div>
+        </Modal>
+      )}
       {cancelling && (
         <ReasonModal
           title={`Cancelar ${confirmed ? `${isPlantao ? 'o' : 'a'} ${thing} confirmad${isPlantao ? 'o' : 'a'}` : isPlantao ? 'o match' : 'o pedido'}?`}

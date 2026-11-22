@@ -644,3 +644,9 @@ button:focus-visible, a:focus-visible, .btn:focus-visible, [role='button']:focus
 .cal-dots i.ok, .cal-key.ok { background: var(--brand); }
 .cal-dots i.open, .cal-key.open { background: #d9a13b; }
 .cal-dots i.urgent, .cal-key.urgent { background: var(--danger); }
+
+/* Onda 3: critérios de avaliação e barras de ocupação */
+.critgrid { display: grid; gap: 4px; padding: 8px 10px; background: var(--surface-2, rgba(0,0,0,.03)); border-radius: 12px; }
+.critgrid .stars button { font-size: 18px; }
+.bar { height: 8px; border-radius: 99px; background: rgba(0,0,0,.08); overflow: hidden; margin-top: 4px; }
+.bar > div { height: 100%; background: var(--brand, #3f8f5f); border-radius: 99px; }

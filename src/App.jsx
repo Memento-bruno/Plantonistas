@@ -6,6 +6,10 @@ import PublicListing from './pages/PublicListing.jsx';
 import Notifications from './pages/Notifications.jsx';
 import Documents from './pages/Documents.jsx';
 import Rooms from './pages/Rooms.jsx';
+import Handoffs from './pages/Handoffs.jsx';
+import Team from './pages/Team.jsx';
+import Agenda from './pages/Agenda.jsx';
+import Report from './pages/Report.jsx';
 import Register from './pages/Register.jsx';
 import Profile from './pages/Profile.jsx';
 import Feed from './pages/Feed.jsx';
@@ -110,6 +114,10 @@ function Authed() {
       <Route path="/avisos" element={<Notifications />} />
       {role !== 'admin' && <Route path="/documentos" element={<Documents />} />}
       {role === 'space' && <Route path="/salas" element={<Rooms />} />}
+      {role === 'space' && <Route path="/equipe" element={<Team />} />}
+      {role === 'space' && <Route path="/relatorio" element={<Report />} />}
+      {role === 'pro' && <Route path="/repasses" element={<Handoffs />} />}
+      {role === 'pro' && <Route path="/agenda" element={<Agenda />} />}
       <Route path="/matches" element={<Matches />} />
       <Route path="/matches/:id" element={<MatchDetail />} />
       <Route path="/profissional/:id" element={<ProView />} />

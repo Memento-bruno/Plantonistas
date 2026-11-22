@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { api, brl } from '../api.js';
 import { useApp, homeFor } from '../App.jsx';
 import { PROFESSIONS, SPACE_TYPES, STRUCTURE_ITEMS, DAYS, SHIFTS, UFS, councilFor } from '../shared/catalog.js';
-import { MapPicker, ChipSelect, useGeolocation, RatingChip, Avatar, VerifiedChip, shrinkImage } from '../components.jsx';
+import { MapPicker, ChipSelect, useGeolocation, RatingChip, Avatar, VerifiedChip, shrinkImage, CANCEL_POLICY } from '../components.jsx';
 import Icon from '../icons.jsx';
 
 export default function Profile() {
@@ -24,6 +24,7 @@ export default function Profile() {
       : {
           space_type: p.space_type || 'clinica', description: p.description || '', address: p.address || '',
           structure: p.structure || [], specialties_offered: p.specialties_offered || [], specialties_sought: p.specialties_sought || [],
+          policy: { cancel: p.policy?.cancel || 'moderada', deposit: p.policy?.deposit || '', units: (p.policy?.units || []).join(', ') },
         }),
     lat: p.lat ?? null, lng: p.lng ?? null, city_label: p.city_label || '',
   });
@@ -70,7 +71,7 @@ export default function Profile() {
     setError(null);
     try {
       const was = me.profile_complete;
-      const m = await api('/me/profile', { method: 'PUT', body: f });
+      const m = await api('/me/profile', { method: 'PUT', body: isPro ? f : { ...f, policy: { ...f.policy, units: f.policy.units.split(',') } } });
       setMe(m);
       toast('Perfil salvo.');
       if (!was) navigate(homeFor(m));
@@ -205,6 +206,24 @@ export default function Profile() {
         </div>
       )}
 
+      {!isPro && (
+        <div className="card stack">
+          <h3 style={{ margin: 0 }}>Regras e unidades</h3>
+          <label className="field">Política de cancelamento das salas
+            <select value={f.policy.cancel} onChange={(e) => setF({ ...f, policy: { ...f.policy, cancel: e.target.value } })}>
+              {Object.entries(CANCEL_POLICY).map(([k, [t, d]]) => <option key={k} value={k}>{t}: {d}</option>)}
+            </select>
+          </label>
+          <label className="field">Caução por reserva de sala (R$, opcional)
+            <input type="number" min="0" step="any" value={f.policy.deposit} onChange={(e) => setF({ ...f, policy: { ...f.policy, deposit: e.target.value } })} placeholder="0" />
+          </label>
+          <label className="field">Unidades (separe por vírgula)
+            <input value={f.policy.units} onChange={(e) => setF({ ...f, policy: { ...f.policy, units: e.target.value } })} placeholder="Ex.: Matriz Pinheiros, Unidade Santo André" />
+          </label>
+          <p className="small muted" style={{ margin: 0 }}>As unidades aparecem na hora de publicar e separam os custos no relatório.</p>
+        </div>
+      )}
+
       <div className="card stack">
         <h3>Localização</h3>
         {!isPro && <label className="field">Endereço (só aparece depois do match)<input value={f.address} onChange={set('address')} placeholder="Rua, número" /></label>}
@@ -223,6 +242,10 @@ export default function Profile() {
         </div>
         <Link to="/documentos" className="btn btn-block"><Icon name="file" size={18} /> Meus documentos</Link>
         {!isPro && <Link to="/salas" className="btn btn-block"><Icon name="door" size={18} /> Cadastro de salas</Link>}
+        {!isPro && <Link to="/equipe" className="btn btn-block"><Icon name="users" size={18} /> Equipe fixa e gestores</Link>}
+        {!isPro && <Link to="/relatorio" className="btn btn-block"><Icon name="money" size={18} /> Relatório financeiro</Link>}
+        {isPro && <Link to="/agenda" className="btn btn-block"><Icon name="calendar" size={18} /> Agenda e ganhos</Link>}
+        {isPro && <Link to="/repasses" className="btn btn-block"><Icon name="users" size={18} /> Repasses de colegas</Link>}
       </div>
 
       <button className="btn-dark btn-block btn-lg" disabled={busy}>{busy ? 'Salvando…' : 'Salvar perfil'}</button>

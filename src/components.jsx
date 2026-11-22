@@ -215,7 +215,8 @@ export function SwipeCard({ children, onSwipe, disabled }) {
 
   const fling = (dir) => {
     setLeaving(dir);
-    setTimeout(() => onSwipe(dir), 220);
+    // Se o cartão continuar na tela (ex.: termo da sala não aceito), ele volta ao lugar.
+    setTimeout(() => { onSwipe(dir); setLeaving(null); setDx(0); }, 220);
   };
   const down = (e) => {
     if (disabled || e.target.closest('button, a, input, textarea')) return;
@@ -340,6 +341,7 @@ export function ListingCardContent({ l, feePct }) {
           {l.space_interested && <span className="chip glass"><Icon name="heart" size={13} /> Interessada em você</span>}
           {l.below_min && <span className="chip glass">Abaixo do seu mínimo</span>}
           {l.conflict && <span className="chip glass">Choque de horário</span>}
+          {l.from_team && <span className="chip glass"><Icon name="star" size={13} /> Equipe fixa</span>}
         </div>
         <h2>{l.title}</h2>
         <div className="sub">{l.space?.name} · {spaceTypeLabel(l.space?.space_type)}</div>
@@ -362,6 +364,7 @@ export function ListingCardContent({ l, feePct }) {
           <div><div className="k">{l.kind === 'plantao' ? 'Especialidade' : 'Duração'}</div><div className="v">{l.kind === 'plantao' ? l.specialty || 'Qualquer' : `${l.start_time}–${l.end_time}`}</div></div>
           <div><div className="k">{l.kind === 'plantao' ? 'Agendados' : 'Espaço'}</div><div className="v">{l.kind === 'plantao' ? (l.patients ? `${l.patients} pac.` : '—') : spaceTypeLabel(l.space?.space_type)}</div></div>
         </div>
+        {l.long_shift && <div className="notice small"><strong>Atenção à jornada:</strong> {l.long_shift}</div>}
         <ListingSheet l={l} />
         {l.space?.photos?.length > 0 && (
           <div>
@@ -380,6 +383,12 @@ export function ListingCardContent({ l, feePct }) {
             <div className="v">{l.space.name}</div>
             <div className="small muted row" style={{ gap: 5 }}><Icon name="pin" size={14} /> {l.space.city_label || 'Região não informada'} · {km(l.distance_km)} de você</div>
             {l.space.description && <p className="small" style={{ margin: '6px 0 0' }}>{l.space.description}</p>}
+            <div className="chips" style={{ marginTop: 8 }}>
+              {l.kind === 'plantao' && <PayRepChip rep={l.space.pay_rep} />}
+              {l.kind === 'sala' && <span className="chip gray">Cancelamento {CANCEL_POLICY[l.space.policy?.cancel || 'moderada'][0].toLowerCase()}</span>}
+              {l.kind === 'sala' && l.space.policy?.deposit > 0 && <span className="chip gray">Caução {brl(l.space.policy.deposit)}</span>}
+            </div>
+            <CriteriaList rating={l.space.rating} />
           </div>
         )}
         <div className="row small muted" style={{ gap: 6 }}>
@@ -500,6 +509,7 @@ export function UrgentConfirm({ l, onClose, onConfirm, busy }) {
           <dt>Você recebe</dt><dd><strong>{brl(l.pro_receives)}</strong> (clínica paga {brl(l.price)})</dd>
         </dl>
         {l.conflict && <div className="error small">{l.conflict}</div>}
+        {l.long_shift && <div className="notice small"><strong>Atenção à jornada:</strong> {l.long_shift}</div>}
         <p className="small muted" style={{ margin: 0 }}>Se precisar cancelar depois, avise com antecedência e informe o motivo: a vaga volta como urgente para outro profissional.</p>
         <div className="row">
           <button className="grow" onClick={onClose}>Voltar</button>
@@ -533,6 +543,69 @@ export function ReasonModal({ title, text, confirmLabel, options = [], onClose, 
           <button className="grow btn-danger" disabled={!ok || busy}>{busy ? 'Cancelando…' : confirmLabel}</button>
         </div>
       </form>
+    </Modal>
+  );
+}
+
+// Política de cancelamento das salas: rótulo e regra em uma frase.
+export const CANCEL_POLICY = {
+  flexivel: ['Flexível', 'Cancelamento sem custo até 2 horas antes do horário.'],
+  moderada: ['Moderada', 'Cancelamento sem custo até 24 horas antes. Depois disso, cobra-se metade do valor.'],
+  rigida: ['Rígida', 'Cancelamento sem custo até 72 horas antes. Depois disso, cobra-se o valor inteiro.'],
+};
+
+// Reputação de pagamento do espaço: plantões pagos em dia.
+export function PayRepChip({ rep }) {
+  if (!rep || !rep.count) return <span className="chip gray">Sem histórico de pagamento</span>;
+  const cls = rep.on_time_pct >= 90 ? 'ok' : rep.on_time_pct >= 60 ? 'warn' : 'urgent';
+  return <span className={'chip ' + cls} title={`${rep.count} plantões realizados`}><Icon name="money" size={13} /> Paga em dia {rep.on_time_pct}%{rep.avg_delay_days > 0 ? ` · atraso médio ${String(rep.avg_delay_days).replace('.', ',')} d` : ''}</span>;
+}
+
+// Médias por critério e comentários recentes de uma avaliação.
+export function CriteriaList({ rating }) {
+  const crit = Object.entries(rating?.criteria || {});
+  const comments = rating?.comments || [];
+  if (!crit.length && !comments.length) return null;
+  return (
+    <div className="stack" style={{ gap: 6, marginTop: 8 }}>
+      {crit.length > 0 && <div className="chips">{crit.map(([k, v]) => <span key={k} className="chip gray">{k} {String(v).replace('.', ',')}</span>)}</div>}
+      {comments.map((c, i) => <p key={i} className="small muted" style={{ margin: 0 }}>“{c.comment}” <span className="tiny">({c.stars}★)</span></p>)}
+    </div>
+  );
+}
+
+// Termo de cessão de uso: o profissional aceita as regras da sala antes de pedir a reserva.
+export function TermsModal({ l, onClose, onConfirm }) {
+  const [ok, setOk] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const pol = l.space?.policy || {};
+  const [label, rule] = CANCEL_POLICY[pol.cancel || 'moderada'];
+  const d = l.details || {};
+  return (
+    <Modal onClose={onClose}>
+      <div className="stack">
+        <div className="row" style={{ gap: 10 }}><KindTile kind="sala" /><h2 style={{ margin: 0 }}>{d.instant ? 'Reservar esta sala?' : 'Pedir reserva desta sala?'}</h2></div>
+        <dl className="kv">
+          <dt>Sala</dt><dd>{l.room?.name || l.title}</dd>
+          <dt>Quando</dt><dd>{dateBR(l.date)}, {l.start_time}–{l.end_time}</dd>
+          <dt>Você paga</dt><dd><strong>{brl(l.price)}</strong> {priceUnitLabel(d.price_unit)}</dd>
+          {pol.deposit > 0 && <><dt>Caução</dt><dd>{brl(pol.deposit)}, devolvida após a vistoria de saída</dd></>}
+          <dt>Cancelamento</dt><dd>{label}. {rule}</dd>
+        </dl>
+        {l.room?.rules && <div className="sheetbox"><div className="k">Regras da casa</div><p className="small" style={{ margin: 0 }}>{l.room.rules}</p></div>}
+        <div className="sheetbox">
+          <div className="k">Termo de cessão de uso</div>
+          <p className="small" style={{ margin: 0 }}>A reserva é uma cessão temporária do espaço, sem vínculo de emprego ou locação contínua. Você responde pelos seus atendimentos, pelo descarte correto dos resíduos e por devolver a sala como recebeu. Danos podem ser descontados da caução.</p>
+        </div>
+        <label className="row small" style={{ gap: 8, alignItems: 'flex-start' }}>
+          <input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} style={{ width: 'auto', marginTop: 3 }} />
+          <span>Li e aceito o termo de cessão de uso, as regras da sala e a política de cancelamento.</span>
+        </label>
+        <div className="row">
+          <button className="grow" onClick={onClose}>Voltar</button>
+          <button className="grow btn-dark" disabled={!ok || busy} onClick={async () => { setBusy(true); await onConfirm(); setBusy(false); }}>{d.instant ? 'Reservar agora' : 'Pedir reserva'}</button>
+        </div>
+      </div>
     </Modal>
   );
 }

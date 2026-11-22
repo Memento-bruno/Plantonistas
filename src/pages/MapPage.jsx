@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { api, brl, dateBR, km } from '../api.js';
 import { useApp } from '../App.jsx';
 import { professionLabel } from '../shared/catalog.js';
-import { MapView, Avatar, RatingChip, VerifiedChip, KindTile, Modal, ListingCardContent, UrgentConfirm } from '../components.jsx';
+import { MapView, Avatar, RatingChip, VerifiedChip, KindTile, Modal, ListingCardContent, UrgentConfirm, TermsModal } from '../components.jsx';
 import Icon from '../icons.jsx';
 
 export default function MapPage() {
@@ -67,10 +67,12 @@ function ProMap() {
       setAccepting(false);
     }
   };
-  const accept = async (l) => {
+  const [termsFor, setTermsFor] = useState(null);
+  const accept = async (l, accepted) => {
     try {
       if (l.urgent) return setUrgentFor(l);
-      const r = await api(`/listings/${l.id}/swipe`, { method: 'POST', body: { value: 'like' } });
+      if (l.kind === 'sala' && !accepted) return setTermsFor(l);
+      const r = await api(`/listings/${l.id}/swipe`, { method: 'POST', body: { value: 'like', accept_terms: accepted || undefined } });
       drop(l);
       if (r.request) {
         toast(r.instant ? 'Reserva confirmada na hora!' : 'Pedido de reserva enviado. O locador vai aprovar.');
@@ -141,6 +143,7 @@ function ProMap() {
           </div>
         </div>
       )}
+      {termsFor && <TermsModal l={termsFor} onClose={() => setTermsFor(null)} onConfirm={async () => { const l = termsFor; setTermsFor(null); await accept(l, true); }} />}
       {urgentFor && <UrgentConfirm l={urgentFor} busy={accepting} onClose={() => setUrgentFor(null)} onConfirm={() => acceptUrgent(urgentFor)} />}
       {detail && (
         <Modal onClose={() => setDetailId(null)}>

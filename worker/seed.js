@@ -485,3 +485,62 @@ export function seedSheetsDemo(db) {
   note(clinica, 'interesse', 'demo', 'Novos interessados nas suas vagas', 'Profissionais demonstraram interesse. Veja na sua escala.', '/vagas');
   note(salas, 'match', 'demo', 'Novo pedido de reserva', 'Dr. Carlos Lima pediu o consultório odontológico.', '/matches');
 }
+
+// Conteúdo de demonstração da onda 3: histórico pago, critérios de avaliação, equipe fixa, unidades, políticas e um repasse aberto. Roda uma vez por banco.
+export function seedRetentionDemo(db) {
+  const sql = db.ctx.storage.sql;
+  const get = (q, ...a) => sql.exec(q, ...a).toArray()[0];
+  if (get("SELECT value FROM settings WHERE key='onda3_demo_v'")?.value === '1') return;
+  sql.exec("INSERT OR REPLACE INTO settings (key, value) VALUES ('onda3_demo_v', '1')");
+  const idOf = (email) => get('SELECT id FROM users WHERE email = ?', email)?.id;
+  const ana = idOf('ana@demo.com');
+  const clinica = idOf('clinica@demo.com');
+  const salas = idOf('salas@demo.com');
+  if (!ana || !clinica) return;
+  const last = () => get('SELECT last_insert_rowid() AS id').id;
+  const UNITS = ['Matriz', 'Unidade Zona Sul'];
+  sql.exec('UPDATE spaces SET policy = ? WHERE user_id = ?', JSON.stringify({ cancel: 'moderada', deposit: 0, units: UNITS }), clinica);
+  if (salas) sql.exec('UPDATE spaces SET policy = ? WHERE user_id = ?', JSON.stringify({ cancel: 'moderada', deposit: 100, units: [] }), salas);
+
+  // Colega médico verificado, perto da clínica, para a equipe fixa e para o repasse.
+  const colega = get("SELECT u.id FROM users u JOIN professionals p ON p.user_id = u.id WHERE u.is_demo = 1 AND u.verified = 1 AND p.profession = 'medico' AND u.id <> ? ORDER BY u.id LIMIT 1", ana)?.id;
+  sql.exec('INSERT OR IGNORE INTO favorites (space_id, pro_id) VALUES (?,?)', clinica, ana);
+  if (colega) sql.exec('INSERT OR IGNORE INTO favorites (space_id, pro_id) VALUES (?,?)', clinica, colega);
+
+  const plantao = (title, date, start, end, price, status, unit) => {
+    sql.exec("INSERT INTO listings (space_id, kind, title, profession, date, start_time, end_time, price, status, description, details) VALUES (?,'plantao',?,'medico',?,?,?,?,?,?,?)",
+      clinica, title, date, start, end, price, status, 'Atendimento de clínica geral com apoio de enfermagem.', JSON.stringify({ unit, shift_type: 'Turno', sector: 'Ambulatório', pay_method: 'PIX', pay_term: 'Em até 7 dias', meal: true }));
+    return last();
+  };
+  const match = (l, p, status, price) => {
+    sql.exec("INSERT OR REPLACE INTO likes (listing_id, pro_id, side, value) VALUES (?,?,'pro','like'), (?,?,'space','like')", l, p, l, p);
+    sql.exec("INSERT INTO matches (listing_id, pro_id, status, agreed_price, fee_pct, confirmed_at) VALUES (?,?,?,?,15,datetime('now'))", l, p, status, price);
+    return last();
+  };
+  const rate = (m, from, to, stars, criteria, comment) => sql.exec('INSERT OR IGNORE INTO ratings (match_id, from_user, to_user, stars, comment, criteria) VALUES (?,?,?,?,?,?)', m, from, to, stars, comment, JSON.stringify(criteria));
+
+  // Três plantões já realizados: dois pagos em dia e um pago com atraso.
+  const past = [[-19, 'Plantão clínico (manhã)', 900, 0, 0], [-11, 'Plantão clínico (tarde)', 950, 1, 0], [-4, 'Ambulatório de clínica geral', 880, 0, 3]];
+  past.forEach(([d, title, price, unit, delay], i) => {
+    const l = plantao(title, dayPlus(d), i === 1 ? '13:00' : '07:00', i === 1 ? '19:00' : '13:00', price, 'preenchida', UNITS[unit]);
+    const m = match(l, ana, 'concluido', price);
+    const day = dayPlus(d);
+    sql.exec('UPDATE matches SET checkin_at = ?, checkout_at = ?, paid_at = ?, released_at = ? WHERE id = ?', `${day} ${i === 1 ? '15:52' : '09:54'}:00`, `${day} ${i === 1 ? '22:03' : '16:05'}:00`, `${dayPlus(d + delay)} 23:10:00`, `${dayPlus(d + delay)} 23:10:00`, m);
+    rate(m, ana, clinica, delay ? 4 : 5, { 'Pagamento em dia': delay ? 3 : 5, Estrutura: 5, Equipe: i === 2 ? 4 : 5 }, i === 0 ? 'Equipe acolhedora e pagamento no prazo combinado.' : null);
+    rate(m, clinica, ana, 5, { Pontualidade: 5, Postura: 5, 'Técnica': i === 1 ? 4 : 5 }, i === 0 ? 'Chegou antes do horário e deixou tudo registrado.' : null);
+  });
+
+  // Um plantão confirmado da Dra. Ana, para testar check-in, check-out e repasse.
+  const l1 = plantao('Plantão clínico (manhã)', dayPlus(3), '07:00', '12:00', 920, 'preenchida', UNITS[0]);
+  const m1 = match(l1, ana, 'confirmado', 920);
+  sql.exec('INSERT INTO messages (match_id, sender_id, body) VALUES (?,?,?)', m1, clinica, 'Plantão confirmado. Entrada pela recepção principal, procure a enfermeira Carla.');
+
+  // Um colega com plantão confirmado pedindo repasse: aparece para a Dra. Ana em Repasses.
+  if (colega) {
+    const l2 = plantao('Plantão clínico (tarde)', dayPlus(6), '13:00', '19:00', 980, 'preenchida', UNITS[1]);
+    const m2 = match(l2, colega, 'confirmado', 980);
+    sql.exec('INSERT INTO handoffs (match_id, from_pro, note) VALUES (?,?,?)', m2, colega, 'Imprevisto familiar. Plantão tranquilo de ambulatório.');
+    const hid = last();
+    sql.exec('INSERT OR IGNORE INTO notifications (user_id, kind, ref, title, body, link) VALUES (?,?,?,?,?,?)', ana, 'troca', String(hid), 'Um colega quer repassar um plantão', 'Plantão clínico (tarde) · você pode cobrir', '/repasses');
+  }
+}

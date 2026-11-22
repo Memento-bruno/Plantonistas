@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, brl, dateBR } from '../api.js';
 import { useApp } from '../App.jsx';
-import { SwipeCard, ListingCardContent, Modal, DateStrip, Empty, UrgentConfirm } from '../components.jsx';
+import { SwipeCard, ListingCardContent, Modal, DateStrip, Empty, UrgentConfirm, TermsModal } from '../components.jsx';
 import { ListingRow } from './Home.jsx';
 import Icon from '../icons.jsx';
 
@@ -31,6 +31,7 @@ export default function Feed() {
   const [history, setHistory] = useState([]); // cartões já vistos nesta sessão, para voltar
   const [urgentFor, setUrgentFor] = useState(null);
   const [accepting, setAccepting] = useState(false);
+  const [termsFor, setTermsFor] = useState(null);
 
   const load = () => {
     setError(null);
@@ -63,11 +64,13 @@ export default function Feed() {
 
   const removeItem = (id) => setData((d) => ({ ...d, items: d.items.filter((x) => x.id !== id) }));
 
-  const swipe = async (l, value, counterOffer) => {
+  const swipe = async (l, value, counterOffer, accepted) => {
+    // Sala: antes do pedido, o profissional lê e aceita o termo e as regras.
+    if (value === 'like' && l.kind === 'sala' && !accepted) return setTermsFor(l);
     removeItem(l.id);
     setHistory((h) => [...h.slice(-19), { l, kind, value }]);
     try {
-      const r = await api(`/listings/${l.id}/swipe`, { method: 'POST', body: { value, counter_offer: counterOffer } });
+      const r = await api(`/listings/${l.id}/swipe`, { method: 'POST', body: { value, counter_offer: counterOffer, accept_terms: accepted || undefined } });
       if (r.request) toast(r.instant ? 'Reserva confirmada na hora! Veja em Matches.' : 'Pedido de reserva enviado. O locador vai aprovar.');
       else if (r.match_id) setMatchPop({ id: r.match_id, l });
       else if (value === 'like') toast(counterOffer ? `Contraproposta de ${brl(counterOffer)} enviada.` : 'Interesse enviado! Se o espaço também curtir, vira match.');
@@ -228,6 +231,7 @@ export default function Feed() {
         </div>
       )}
 
+      {termsFor && <TermsModal l={termsFor} onClose={() => setTermsFor(null)} onConfirm={async () => { const l = termsFor; setTermsFor(null); await swipe(l, 'like', undefined, true); }} />}
       {urgentFor && <UrgentConfirm l={urgentFor} busy={accepting} onClose={() => setUrgentFor(null)} onConfirm={() => acceptUrgent(urgentFor)} />}
 
       {detail && (

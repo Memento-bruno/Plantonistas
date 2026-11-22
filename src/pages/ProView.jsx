@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { api, brl, km } from '../api.js';
 import { professionLabel } from '../shared/catalog.js';
-import { Avatar, RatingChip, VerifiedChip } from '../components.jsx';
+import { Avatar, RatingChip, VerifiedChip, CriteriaList } from '../components.jsx';
 import Icon from '../icons.jsx';
 import { DocList } from './Documents.jsx';
 import { useApp } from '../App.jsx';
@@ -12,7 +12,15 @@ export default function ProView() {
   const navigate = useNavigate();
   const [p, setP] = useState(null);
   const [error, setError] = useState(null);
-  const { toast } = useApp();
+  const { toast, me } = useApp();
+  const isSpace = me.user.role === 'space';
+  const fav = async () => {
+    try {
+      const r = await api(`/pros/${id}/favorite`, { method: 'POST', body: { favorite: !p.favorite } });
+      setP({ ...p, favorite: r.favorite });
+      toast(r.favorite ? 'Adicionado à equipe fixa. Suas vagas chegam primeiro para este profissional.' : 'Removido da equipe fixa.');
+    } catch (e) { toast(e.message); }
+  };
   useEffect(() => { api(`/pros/${id}`).then(setP).catch((e) => setError(e.message)); }, [id]);
   if (error) return <div className="error">{error}</div>;
   if (!p) return <div className="empty">Carregando…</div>;
@@ -31,6 +39,17 @@ export default function ProView() {
         </div>
         <div className="chips" style={{ justifyContent: 'center' }}>{p.specialties.map((s) => <span key={s} className="chip">{s}</span>)}</div>
         {p.bio && <p className="small">{p.bio}</p>}
+        {isSpace && <button className={p.favorite ? 'btn-block' : 'btn-dark btn-block'} onClick={fav}><Icon name="star" size={18} /> {p.favorite ? 'Na sua equipe fixa (remover)' : 'Adicionar à equipe fixa'}</button>}
+      </div>
+      <div className="card stack">
+        <h3 style={{ margin: 0 }}>Histórico na plataforma</h3>
+        <div className="chips">
+          <span className="chip ok">{p.stats?.done || 0} concluídos</span>
+          <span className={'chip ' + (p.stats?.no_show ? 'urgent' : 'gray')}>{p.stats?.no_show || 0} faltas</span>
+          <span className={'chip ' + (p.stats?.cancelled ? 'warn' : 'gray')}>{p.stats?.cancelled || 0} cancelamentos após confirmar</span>
+          {isSpace && p.history?.done > 0 && <span className="chip">{p.history.done} com você</span>}
+        </div>
+        <CriteriaList rating={p.rating} />
       </div>
       <div className="stats">
         <div className="stat"><div className="l"><Icon name="money" size={15} /> Mínimo</div><div className="v">{brl(p.min_rate)}</div></div>

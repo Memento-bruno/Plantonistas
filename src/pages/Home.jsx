@@ -99,11 +99,11 @@ function ProHome() {
       </div>
 
       <div className="stats">
-        <div className="stat">
+        <Link to="/agenda" className="stat">
           <div className="l"><Icon name="money" size={15} /> A receber</div>
           <div className="v">{brl(earned)}</div>
-          <div className="tiny muted">{confirmed.length} {confirmed.length === 1 ? 'confirmado' : 'confirmados'}</div>
-        </div>
+          <div className="tiny muted">{confirmed.length} {confirmed.length === 1 ? 'confirmado' : 'confirmados'} · ver agenda e ganhos</div>
+        </Link>
         <Link to="/matches" className="stat">
           <div className="l"><Icon name="chat" size={15} /> Matches</div>
           <div className="v">{matches.length}</div>
@@ -208,6 +208,13 @@ function SpaceHome() {
   const interested = open.reduce((s, l) => s + l.interested, 0);
   const pending = matches.filter((m) => m.status === 'match').length;
   const isRooms = me.profile.space_type === 'sala_avulsa';
+  const [team, setTeam] = useState(null);
+  useEffect(() => { api('/my/team').then((r) => setTeam(r.items.length)).catch(() => {}); }, []);
+  const ym = new Date().toLocaleDateString('sv').slice(0, 7);
+  const monthMatches = matches.filter((m) => ['confirmado', 'concluido'].includes(m.status) && m.listing.date.startsWith(ym));
+  const monthTotal = monthMatches.reduce((s, m) => s + (isRooms ? m.price.net : m.price.agreed), 0);
+  const monthListings = (items || []).filter((l) => l.date.startsWith(ym) && l.status !== 'cancelada');
+  const occupancy = monthListings.length ? Math.round((monthListings.filter((l) => l.status === 'preenchida').length / monthListings.length) * 100) : 0;
 
   const points = (nearby || []).map((p) => ({ id: p.id, lat: p.region?.lat, lng: p.region?.lng, radiusKm: p.region?.radius_km, area: true, kind: p.reaches_you ? 'pro' : 'proFar' }));
 
@@ -226,6 +233,8 @@ function SpaceHome() {
 
       <div className="stats">
         <Link to="/vagas" className="stat"><div className="l"><Icon name="file" size={15} /> {isRooms ? 'Horários abertos' : 'Vagas abertas'}</div><div className="v">{items ? open.length : '…'}</div><div className="tiny muted">{isRooms ? 'publicados por você' : 'publicadas por você'}</div></Link>
+        <Link to="/relatorio" className="stat"><div className="l"><Icon name="money" size={15} /> {isRooms ? 'Receita do mês' : 'Custo do mês'}</div><div className="v">{brl(monthTotal)}</div><div className="tiny muted">{isRooms ? `ocupação ${occupancy}% · ver relatório` : 'ver relatório'}</div></Link>
+        <Link to="/equipe" className="stat"><div className="l"><Icon name="star" size={15} /> Equipe fixa</div><div className="v">{team ?? '…'}</div><div className="tiny muted">favoritos e gestores</div></Link>
         <div className="stat"><div className="l"><Icon name="heart" size={15} /> Interessados</div><div className="v">{interested}</div><div className="tiny muted">{isRooms ? 'querem suas salas' : 'curtiram suas vagas'}</div></div>
         <Link to="/matches" className="stat"><div className="l"><Icon name="chat" size={15} /> {isRooms ? 'Reservas' : 'Matches'}</div><div className="v">{matches.length}</div><div className="tiny muted">{pending ? `${pending} para confirmar` : 'no total'}</div></Link>
         <Link to="/mapa" className="stat"><div className="l"><Icon name="users" size={15} /> Profissionais perto</div><div className="v">{nearby ? nearby.length : '…'}</div><div className="tiny muted">até 60 km</div></Link>

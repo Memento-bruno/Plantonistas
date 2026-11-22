@@ -126,6 +126,23 @@ CREATE TABLE IF NOT EXISTS settings (
   value TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS favorites (
+  space_id INTEGER NOT NULL,
+  pro_id INTEGER NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (space_id, pro_id)
+);
+
+CREATE TABLE IF NOT EXISTS handoffs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  match_id INTEGER NOT NULL,
+  from_pro INTEGER NOT NULL,
+  to_pro INTEGER,
+  status TEXT NOT NULL DEFAULT 'aberto' CHECK (status IN ('aberto','aceito','aprovado','recusado','cancelado')),
+  note TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE TABLE IF NOT EXISTS rooms (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   space_id INTEGER NOT NULL,
@@ -188,6 +205,10 @@ export const COLUMNS = [
   ['users', 'verified_at', 'TEXT'],
   ['space_photos', 'room_id', 'INTEGER'],
   ['ratings', 'criteria', 'TEXT'],
+  ['spaces', 'policy', 'TEXT'],
+  ['matches', 'terms_accepted_at', 'TEXT'],
+  ['users', 'parent_id', 'INTEGER'],
+  ['rooms', 'checklist', 'TEXT'],
 ];
 export function migrate(sql) {
   for (const [table, col, type] of COLUMNS) {
