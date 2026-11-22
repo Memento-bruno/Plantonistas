@@ -4,8 +4,8 @@ import { brl, dateBR, km, initials } from './api.js';
 import { professionLabel, spaceTypeLabel } from './shared/catalog.js';
 import Icon from './icons.jsx';
 
-const TILE = 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
-const ATTR = '&copy; OpenStreetMap &copy; CARTO';
+const TILE = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+const ATTR = '&copy; OpenStreetMap';
 
 const pinIcon = (color, glyph, selected) =>
   L.divIcon({

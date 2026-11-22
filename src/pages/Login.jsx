@@ -5,6 +5,7 @@ import { useApp } from '../App.jsx';
 import { Modal, useGeolocation } from '../components.jsx';
 import Icon from '../icons.jsx';
 import Logo from '../Logo.jsx';
+import { HeroScene, RotatingWord, Reveal, Audiences } from '../Hero.jsx';
 
 const DEMOS = [
   { email: 'ana@demo.com', icon: 'steth', title: 'Sou profissional', desc: 'Encontre plantões e salas perto de você, no valor que você quer receber.', who: 'Entrar como Dra. Ana Souza, médica' },
@@ -44,47 +45,29 @@ export default function Login() {
 
   return (
     <div className="welcome">
-      <div className="row between">
+      <div className="row between enter">
         <div className="brandmark"><Logo size={30} /><span style={{ fontSize: '1.1rem' }}>Plantonistas</span></div>
         <button className="btn-sm" onClick={() => setMode('demos')}><Icon name="cards" size={16} /> Demos</button>
       </div>
 
-      <div className="art">
-        <div className="orb"><Logo size={64} /></div>
-        <div className="float" style={{ left: 16, top: 22 }}><Icon name="pin" size={14} /> 2,4 km de você</div>
-        <div className="float" style={{ right: 16, top: 70 }}><Icon name="heart" size={14} /> Deu match!</div>
-        <div className="float" style={{ left: 28, bottom: 22 }}><Icon name="money" size={14} /> Você recebe R$ 1.360</div>
-      </div>
+      <div className="blobs" aria-hidden="true"><span /><span /><span /></div>
 
-      <h1 className="display">Plantões e salas de saúde,<br /><b>perto de você</b></h1>
-      <p className="muted">Clínicas encontram quem cobre a agenda do dia. Profissionais escolhem onde e por quanto atender. Donos de consultório ocupam as salas paradas.</p>
+      <div className="enter" style={{ animationDelay: '80ms' }}><HeroScene /></div>
 
-      <div className="stack" style={{ marginTop: 20 }}>
-        <Link to="/cadastro" className="btn btn-dark btn-block btn-lg">Começar agora <Icon name="chevron" size={18} /></Link>
+      <h1 className="display enter" style={{ animationDelay: '220ms' }}>
+        Encontre <RotatingWord words={['plantões', 'salas', 'profissionais']} /><br />perto de você
+      </h1>
+      <p className="muted enter" style={{ animationDelay: '360ms' }}>Clínicas encontram quem cobre a agenda do dia. Profissionais escolhem onde e por quanto atender. Donos de consultório ocupam as salas paradas.</p>
+
+      <div className="stack enter" style={{ marginTop: 20, animationDelay: '480ms' }}>
+        <Link to="/cadastro" className="btn btn-dark btn-block btn-lg shine">Começar agora <Icon name="chevron" size={18} /></Link>
         <button className="btn-block btn-lg" onClick={() => setMode('login')}>Já tenho conta</button>
       </div>
 
-      <div className="section-title"><h2>Como funciona</h2></div>
-      <div className="rows">
-        {[
-          ['map', 'Busca por proximidade', 'Vagas e profissionais ordenados pela distância real, dentro do raio que você escolhe.'],
-          ['heart', 'Match dos dois lados', 'A clínica e o profissional demonstram interesse. Só com match o contato é liberado.'],
-          ['money', 'Preço transparente', 'Você vê quanto a clínica paga, a taxa da plataforma e quanto o profissional recebe.'],
-          ['bolt', 'Urgente, estilo Uber', 'Faltou alguém hoje? A vaga urgente vai para todos por perto e o primeiro que aceitar leva.'],
-        ].map(([ic, t, d]) => (
-          <div key={t} className="rowcard" style={{ cursor: 'default', alignItems: 'flex-start' }}>
-            <div className="tile"><Icon name={ic} /></div>
-            <div className="grow"><div className="title">{t}</div><div className="small muted">{d}</div></div>
-          </div>
-        ))}
-      </div>
+      <Reveal><div className="section-title"><h2>Para quem é</h2></div></Reveal>
+      <Reveal delay={80}><Audiences /></Reveal>
 
-      <div className="card center" style={{ marginTop: 18 }}>
-        <p style={{ fontWeight: 600, marginBottom: 4 }}>Quer ver por dentro?</p>
-        <p className="small muted">Experimente o app como clínica, locador ou profissional, com dados de exemplo.</p>
-        <button className="btn-primary btn-block" style={{ marginTop: 8 }} onClick={() => setMode('demos')}><Icon name="cards" /> Abrir demos</button>
-      </div>
-      <p className="center tiny muted" style={{ margin: '20px 0 8px' }}>Versão de testes · Plantonistas</p>
+      <div style={{ height: 24 }} />
 
       {mode === 'login' && (
         <Modal onClose={() => setMode(null)}>

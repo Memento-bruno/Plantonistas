@@ -25,7 +25,7 @@ Ainda não tem: pagamento real (split/PIX), notificações push, verificação a
 
 ## Stack
 
-- Front: React + Vite (`src/`), Leaflet com mapas OpenStreetMap/CARTO, fonte Inter e ícones SVG próprios (`src/icons.jsx`).
+- Front: React + Vite (`src/`), Leaflet com mapas OpenStreetMap, fonte Inter e ícones SVG próprios (`src/icons.jsx`).
 - API: Hono num Cloudflare Worker (`worker/`).
 - Banco: SQLite dentro de um Durable Object (`worker/schema.js`). Os dados de demonstração são criados automaticamente no primeiro acesso (`worker/seed.js`).
 - O build embute o front no Worker (`scripts/embed-assets.mjs`), então o deploy é um único script.
