@@ -416,7 +416,7 @@ app.get('/api/nearby-pros', need('space'), (c) => {
   const u = c.get('user');
   const s = spaceRow(c, u.id);
   if (!s || s.lat === null) return err(c, 400, 'Complete o perfil com a localização.');
-  const maxKm = Math.min(Number(c.req.query('km')) || 40, 100);
+  const maxKm = Math.min(Number(c.req.query('km')) || 60, 100);
   const rows = all(c, "SELECT u.id, u.name, u.email, u.phone, u.verified, p.* FROM users u JOIN professionals p ON p.user_id=u.id WHERE u.role='pro' AND p.lat IS NOT NULL");
   const items = [];
   for (const p of rows) {

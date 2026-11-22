@@ -261,7 +261,7 @@ const GSP_SALAS = [
 ];
 
 // Sempre nas coordenadas reais da Grande São Paulo (não acompanha o botão "trazer a demo para perto").
-const GSP_VERSION = '2';
+const GSP_VERSION = '3';
 export async function seedRegion(db) {
   const sql = db.ctx.storage.sql;
   const v = sql.exec("SELECT value FROM settings WHERE key='gsp_v'").toArray()[0]?.value;
@@ -342,5 +342,5 @@ export async function seedRegion(db) {
     });
   });
   // As contas de demonstração principais enxergam a região toda.
-  sql.exec("UPDATE professionals SET radius_km = 30 WHERE user_id IN (SELECT id FROM users WHERE email IN ('ana@demo.com','carlos@demo.com'))");
+  sql.exec("UPDATE professionals SET radius_km = 60 WHERE user_id IN (SELECT id FROM users WHERE email IN ('ana@demo.com','carlos@demo.com'))");
 }
