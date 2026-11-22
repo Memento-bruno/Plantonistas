@@ -416,3 +416,72 @@ export function seedRoomsDemo(db) {
   sql.exec('INSERT OR IGNORE INTO ratings (match_id, from_user, to_user, stars, comment) VALUES (?,?,?,?,?)', m3, salas, other, 5, 'Pontual e deixou a sala em ordem.');
   sql.exec('INSERT OR IGNORE INTO ratings (match_id, from_user, to_user, stars, comment) VALUES (?,?,?,?,?)', m3, other, salas, 5, 'Sala limpa, recepção atenciosa.');
 }
+
+// Conteúdo de demonstração das funções da onda 2: ficha dos plantões, salas cadastradas, documentos e avisos. Roda uma vez por banco.
+export function seedSheetsDemo(db) {
+  const sql = db.ctx.storage.sql;
+  const get = (q, ...a) => sql.exec(q, ...a).toArray()[0];
+  if (get("SELECT value FROM settings WHERE key='fichas_demo_v'")?.value === '1') return;
+  sql.exec("INSERT OR REPLACE INTO settings (key, value) VALUES ('fichas_demo_v', '1')");
+  const idOf = (email) => get('SELECT id FROM users WHERE email = ?', email)?.id;
+
+  // Ficha em todos os plantões de demonstração que ainda não têm.
+  const SECT = ['Ambulatório', 'Pronto atendimento', 'Consultório', 'Enfermaria'];
+  const TERMS = ['Em até 7 dias', 'Em até 15 dias', 'Em até 30 dias', 'No dia do plantão'];
+  const rows = sql.exec("SELECT l.id, l.start_time, l.end_time, l.profession, l.title FROM listings l JOIN users u ON u.id = l.space_id WHERE u.is_demo = 1 AND l.kind = 'plantao' AND (l.details IS NULL OR l.details = '{}')").toArray();
+  for (const l of rows) {
+    const h = (Number(l.end_time.slice(0, 2)) - Number(l.start_time.slice(0, 2)) + 24) % 24 || 24;
+    const pa = /PA|urg|noturno|emerg/i.test(l.title);
+    const d = {
+      shift_type: h >= 24 ? 'Plantão 24h' : h >= 12 ? 'Plantão 12h' : 'Turno', sector: pa ? 'Pronto atendimento' : SECT[l.id % SECT.length],
+      team: pa ? '2 médicos por turno, enfermagem e retaguarda de UTI' : 'Recepção e técnico de enfermagem de apoio',
+      pay_method: l.id % 3 === 0 ? 'PJ com nota fiscal' : 'PIX', pay_term: TERMS[l.id % TERMS.length],
+    };
+    if (h >= 12) d.rest = true;
+    if (h >= 6) d.meal = true;
+    if (l.id % 2 === 0) d.parking = true;
+    if (l.profession === 'medico') d.requirements = pa ? ['ACLS', 'Experiência em PA'] : l.id % 4 === 0 ? ['RQE na especialidade'] : [];
+    sql.exec('UPDATE listings SET details = ? WHERE id = ?', JSON.stringify(d), l.id);
+  }
+
+  // Salas cadastradas no espaço de demonstração, ligadas aos horários já publicados.
+  const salas = idOf('salas@demo.com');
+  if (salas && !get('SELECT id FROM rooms WHERE space_id = ?', salas)) {
+    const room = (name, area, equipment, professions, activities, price, instant, scene, match) => {
+      sql.exec('INSERT INTO rooms (space_id, name, area_m2, equipment, professions, activities, rules, price, price_unit, instant) VALUES (?,?,?,?,?,?,?,?,?,?)', salas, name, area, JSON.stringify(equipment), JSON.stringify(professions), activities,
+        'Chegue 15 minutos antes. Limpeza de superfícies ao sair. Resíduos no descarte identificado. A recepção anuncia seus pacientes.', price, 'turno', instant ? 1 : 0);
+      const rid = get('SELECT last_insert_rowid() AS id').id;
+      for (const sc of scene) sql.exec('INSERT INTO space_photos (space_id, data, room_id) VALUES (?,?,?)', salas, `/demo/${sc}.svg`, rid);
+      sql.exec(`UPDATE listings SET room_id = ?, details = ? WHERE space_id = ? AND kind = 'sala' AND title LIKE ?`, rid, JSON.stringify({ price_unit: 'turno', cleaning_min: 30, ...(instant ? { instant: true } : {}) }), salas, match);
+    };
+    room('Sala 3 com maca', 12, ['Maca', 'Pia', 'Ar-condicionado', 'Wi-Fi'], [], 'Consultas e procedimentos não invasivos', 120, true, ['maca-1', 'ampla-1'], 'Sala%maca%');
+    room('Consultório odontológico', 16, ['Cadeira odontológica', 'Autoclave', 'Raio-X', 'Pia', 'Ar-condicionado'], ['dentista'], 'Odontologia clínica e procedimentos', 220, false, ['odonto-2', 'recepcao-2'], 'Consultório odontológico%');
+    room('Sala de psicologia', 10, ['Poltronas', 'Isolamento acústico', 'Ar-condicionado', 'Wi-Fi'], ['psicologo'], 'Atendimento psicológico individual', 90, true, ['consultorio-3', 'espera-3'], 'Sala de psicologia%');
+    room('Sala 5 ampla', 22, ['Maca', 'Mesa e cadeiras', 'Balança de bioimpedância', 'Ar-condicionado'], ['nutricionista', 'fisioterapeuta'], 'Nutrição, fisioterapia e avaliações', 260, false, ['ampla-2', 'maca-2'], 'Sala 5%');
+  }
+
+  // Documentos e avisos nas contas de demonstração.
+  const plus = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+  const doc = (uid, type, number, valid) => uid && sql.exec('INSERT INTO documents (user_id, type, number, valid_until) VALUES (?,?,?,?)', uid, type, number, valid);
+  const note = (uid, kind, ref, title, body, link) => uid && sql.exec('INSERT OR IGNORE INTO notifications (user_id, kind, ref, title, body, link) VALUES (?,?,?,?,?,?)', uid, kind, ref, title, body, link);
+  const ana = idOf('ana@demo.com');
+  const carlos = idOf('carlos@demo.com');
+  const clinica = idOf('clinica@demo.com');
+  if (ana && !get('SELECT id FROM documents WHERE user_id = ?', ana)) {
+    doc(ana, 'registro', 'CRM-SP 152.431', null);
+    doc(ana, 'curso', 'ACLS (American Heart Association)', plus(21));
+    doc(ana, 'certidao', 'Certidão de regularidade do CRM-SP', plus(140));
+    doc(ana, 'pix', 'ana.souza@exemplo.com', null);
+    doc(carlos, 'registro', 'CRO-SP 98.214', null);
+    doc(carlos, 'pix', '(11) 97777-2222', null);
+    doc(clinica, 'cnpj', '12.345.678/0001-90', null);
+    doc(clinica, 'alvara', 'Alvará de funcionamento 2026', plus(200));
+    doc(salas, 'cnpj', '98.765.432/0001-10', null);
+    doc(salas, 'vigilancia', 'Licença da Vigilância Sanitária', plus(25));
+  }
+  const urgent = get("SELECT l.id, l.title FROM listings l WHERE l.kind = 'plantao' AND l.urgent = 1 AND l.status = 'aberta' AND l.profession = 'medico' ORDER BY l.id LIMIT 1");
+  if (urgent) note(ana, 'urgente', urgent.id, 'Plantão urgente perto de você', urgent.title, `/v/${urgent.id}`);
+  note(ana, 'verificado', 'demo', 'Registro verificado', 'Seu CRM-SP foi conferido. O selo de verificado já aparece no seu perfil.', '/perfil');
+  note(clinica, 'interesse', 'demo', 'Novos interessados nas suas vagas', 'Profissionais demonstraram interesse. Veja na sua escala.', '/vagas');
+  note(salas, 'match', 'demo', 'Novo pedido de reserva', 'Dr. Carlos Lima pediu o consultório odontológico.', '/matches');
+}

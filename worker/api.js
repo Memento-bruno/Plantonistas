@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { hashPassword, randomHex, distanceKm, parseJSON, today, span, hasEnded, overlaps, dayOf, shiftOf } from './lib.js';
-import { seedDemo, seedRegion, seedPhotos, seedRoomsDemo, recenterDemo, DEFAULT_CENTER, DEMO_PASSWORD } from './seed.js';
+import { seedDemo, seedRegion, seedPhotos, seedRoomsDemo, seedSheetsDemo, recenterDemo, DEFAULT_CENTER, DEMO_PASSWORD } from './seed.js';
 import { SCHEMA, migrate } from './schema.js';
 import { netFor, PROFESSIONS, SPACE_TYPES } from '../src/shared/catalog.js';
 
@@ -99,6 +99,7 @@ async function ensureDb(c) {
   await seedRegion(c.env.db);
   seedRoomsDemo(c.env.db);
   seedPhotos(c.env.db);
+  seedSheetsDemo(c.env.db);
   ready = true;
 }
 
@@ -954,6 +955,7 @@ app.post('/api/admin/reset', need('admin'), async (c) => {
   await seedRegion(c.env.db);
   seedRoomsDemo(c.env.db);
   seedPhotos(c.env.db);
+  seedSheetsDemo(c.env.db);
   return c.json({ ok: true });
 });
 
