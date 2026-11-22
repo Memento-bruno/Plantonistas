@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { api, brl, dateBR, km } from '../api.js';
 import { useApp } from '../App.jsx';
 import { professionLabel } from '../shared/catalog.js';
-import { MapView, Avatar, RatingChip, VerifiedChip, KindTile, Modal, ListingCardContent } from '../components.jsx';
+import { MapView, Avatar, RatingChip, VerifiedChip, KindTile, Modal, ListingCardContent, UrgentConfirm } from '../components.jsx';
 import Icon from '../icons.jsx';
 
 export default function MapPage() {
@@ -52,13 +52,24 @@ function ProMap() {
     drop(l);
     await api(`/listings/${l.id}/swipe`, { method: 'POST', body: { value: 'pass' } }).catch(() => {});
   };
+  const [urgentFor, setUrgentFor] = useState(null);
+  const [accepting, setAccepting] = useState(false);
+  const acceptUrgent = async (l) => {
+    setAccepting(true);
+    try {
+      const r = await api(`/listings/${l.id}/accept-urgent`, { method: 'POST' });
+      toast('Plantão confirmado! Você foi o primeiro a aceitar.');
+      navigate(`/matches/${r.match_id}`);
+    } catch (e) {
+      toast(e.message);
+      setUrgentFor(null);
+    } finally {
+      setAccepting(false);
+    }
+  };
   const accept = async (l) => {
     try {
-      if (l.urgent) {
-        const r = await api(`/listings/${l.id}/accept-urgent`, { method: 'POST' });
-        toast('Plantão confirmado! Você foi o primeiro a aceitar.');
-        return navigate(`/matches/${r.match_id}`);
-      }
+      if (l.urgent) return setUrgentFor(l);
       const r = await api(`/listings/${l.id}/swipe`, { method: 'POST', body: { value: 'like' } });
       drop(l);
       if (r.match_id) {
@@ -127,6 +138,7 @@ function ProMap() {
           </div>
         </div>
       )}
+      {urgentFor && <UrgentConfirm l={urgentFor} busy={accepting} onClose={() => setUrgentFor(null)} onConfirm={() => acceptUrgent(urgentFor)} />}
       {detail && (
         <Modal onClose={() => setDetailId(null)}>
           <div className="swipe-card" style={{ position: 'relative', maxHeight: '66vh', boxShadow: 'none' }}>
@@ -147,6 +159,7 @@ function ProMap() {
 
 function SpaceMap() {
   const { me } = useApp();
+  const isRooms = me.profile.space_type === 'sala_avulsa';
   const [data, setData] = useState(null);
   const [filter, setFilter] = useState('todos');
   const [selId, setSelId] = useState(null);
@@ -192,7 +205,7 @@ function SpaceMap() {
                   <VerifiedChip verified={p.verified} />
                   <RatingChip rating={p.rating} />
                   <span className={'chip ' + (p.reaches_you ? 'ok' : 'gray')}>{p.reaches_you ? 'Atende sua região' : `Raio de ${p.radius_km} km`}</span>
-                  <span className="chip gray">Mín. {brl(p.min_rate)}</span>
+                  {!isRooms && <span className="chip gray">Mín. {brl(p.min_rate)}</span>}
                 </div>
                 <div className="row mapcard-actions">
                   <Link to={`/profissional/${p.id}`} className="btn btn-sm btn-dark grow" onClick={(e) => e.stopPropagation()}><Icon name="file" size={16} /> Ver currículo</Link>

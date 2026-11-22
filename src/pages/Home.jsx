@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { api, brl, dateBR, km } from '../api.js';
 import { useApp } from '../App.jsx';
 import { professionLabel, spaceTypeLabel } from '../shared/catalog.js';
-import { Avatar, KindTile, MapView, Empty, DateStrip } from '../components.jsx';
+import { Avatar, KindTile, MapView, Empty, DateStrip, UrgentConfirm } from '../components.jsx';
 import Icon from '../icons.jsx';
 
 export default function Home() {
@@ -32,10 +32,13 @@ export function ListingRow({ l, onClick, to, right }) {
     <>
       <KindTile kind={l.kind} urgent={l.urgent} />
       <div className="grow">
-        <div className="title" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{l.title}</div>
-        <div className="small muted" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-          {l.space ? `${l.space.name} · ` : ''}{dateBR(l.date)} · {l.start_time}{l.distance_km != null ? ` · ${km(l.distance_km)}` : ''}
-        </div>
+        <div className="title clamp2">{l.title}</div>
+        <div className="small" style={{ fontWeight: 600 }}>{dateBR(l.date)} · {l.start_time}–{l.end_time}</div>
+        {(l.space || l.distance_km != null) && (
+          <div className="small muted" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            {l.space ? l.space.name : ''}{l.space && l.distance_km != null ? ' · ' : ''}{l.distance_km != null ? km(l.distance_km) : ''}
+          </div>
+        )}
       </div>
       {right !== undefined ? right : <strong className="small" style={{ color: 'var(--brand-deep)' }}>{brl(l.kind === 'plantao' ? l.pro_receives ?? l.price : l.price)}</strong>}
       <span className="chev"><Icon name="chevron" size={16} /></span>
@@ -67,14 +70,20 @@ function ProHome() {
   const urgent = (plantoes || []).filter((l) => l.urgent);
   const next = upcoming[0];
 
+  const [urgentFor, setUrgentFor] = useState(null);
+  const [accepting, setAccepting] = useState(false);
   const acceptUrgent = async (l) => {
+    setAccepting(true);
     try {
       const r = await api(`/listings/${l.id}/accept-urgent`, { method: 'POST' });
       toast('Plantão confirmado! Você foi o primeiro a aceitar.');
       navigate(`/matches/${r.match_id}`);
     } catch (e) {
       toast(e.message);
+      setUrgentFor(null);
       load();
+    } finally {
+      setAccepting(false);
     }
   };
 
@@ -92,7 +101,7 @@ function ProHome() {
         <div className="stat">
           <div className="l"><Icon name="money" size={15} /> A receber</div>
           <div className="v">{brl(earned)}</div>
-          <div className="tiny muted">{confirmed.length} confirmado(s)</div>
+          <div className="tiny muted">{confirmed.length} {confirmed.length === 1 ? 'confirmado' : 'confirmados'}</div>
         </div>
         <Link to="/matches" className="stat">
           <div className="l"><Icon name="chat" size={15} /> Matches</div>
@@ -142,7 +151,7 @@ function ProHome() {
                     <div className="small muted">{l.space.name} · {dateBR(l.date)} · {km(l.distance_km)}</div>
                     <div className="small" style={{ color: 'var(--brand-deep)', fontWeight: 600 }}>Você recebe {brl(l.pro_receives)}</div>
                   </div>
-                  <button className="btn-dark btn-sm" onClick={() => acceptUrgent(l)}>Aceitar</button>
+                  <button className="btn-dark btn-sm" onClick={() => setUrgentFor(l)}>Aceitar</button>
                 </div>
               ))}
             </div>
@@ -179,6 +188,7 @@ function ProHome() {
           {(salas || []).slice(0, 3).map((l) => <ListingRow key={l.id} l={l} to="/explorar?tipo=sala" />)}
         </div>
       </div>
+      {urgentFor && <UrgentConfirm l={urgentFor} busy={accepting} onClose={() => setUrgentFor(null)} onConfirm={() => acceptUrgent(urgentFor)} />}
     </div>
   );
 }
@@ -206,20 +216,23 @@ function SpaceHome() {
         <Greeting sub={spaceTypeLabel(me.profile.space_type)} />
         <div className="row between wrap" style={{ gap: 12, marginBottom: 14 }}>
           <h1 className="display" style={{ marginBottom: 6 }}>{isRooms ? <>Suas salas, <b>sempre ocupadas</b></> : <>Seu plantão, <b>coberto rápido</b></>}</h1>
-          <Link to="/vagas/nova" className="btn btn-dark btn-lg publish-btn"><Icon name="plus" /> {isRooms ? 'Publicar sala' : 'Publicar plantão ou sala'}</Link>
+          <div className="row wrap" style={{ gap: 8 }}>
+            {!isRooms && <Link to="/vagas/nova?urgente=1" className="btn btn-lg btn-urgent"><Icon name="bolt" /> Cobrir falta agora</Link>}
+            <Link to="/vagas/nova" className="btn btn-dark btn-lg publish-btn"><Icon name="plus" /> {isRooms ? 'Publicar horário de sala' : 'Publicar plantão ou sala'}</Link>
+          </div>
         </div>
       </div>
 
       <div className="stats">
-        <Link to="/vagas" className="stat"><div className="l"><Icon name="file" size={15} /> Vagas abertas</div><div className="v">{items ? open.length : '…'}</div><div className="tiny muted">publicadas por você</div></Link>
-        <div className="stat"><div className="l"><Icon name="heart" size={15} /> Interessados</div><div className="v">{interested}</div><div className="tiny muted">curtiram suas vagas</div></div>
-        <Link to="/matches" className="stat"><div className="l"><Icon name="chat" size={15} /> Matches</div><div className="v">{matches.length}</div><div className="tiny muted">{pending ? `${pending} para confirmar` : 'no total'}</div></Link>
-        <Link to="/mapa" className="stat"><div className="l"><Icon name="users" size={15} /> Profissionais perto</div><div className="v">{nearby ? nearby.length : '…'}</div><div className="tiny muted">até 40 km</div></Link>
+        <Link to="/vagas" className="stat"><div className="l"><Icon name="file" size={15} /> {isRooms ? 'Horários abertos' : 'Vagas abertas'}</div><div className="v">{items ? open.length : '…'}</div><div className="tiny muted">{isRooms ? 'publicados por você' : 'publicadas por você'}</div></Link>
+        <div className="stat"><div className="l"><Icon name="heart" size={15} /> Interessados</div><div className="v">{interested}</div><div className="tiny muted">{isRooms ? 'querem suas salas' : 'curtiram suas vagas'}</div></div>
+        <Link to="/matches" className="stat"><div className="l"><Icon name="chat" size={15} /> {isRooms ? 'Reservas' : 'Matches'}</div><div className="v">{matches.length}</div><div className="tiny muted">{pending ? `${pending} para confirmar` : 'no total'}</div></Link>
+        <Link to="/mapa" className="stat"><div className="l"><Icon name="users" size={15} /> Profissionais perto</div><div className="v">{nearby ? nearby.length : '…'}</div><div className="tiny muted">até 60 km</div></Link>
       </div>
 
       <div className="dash-main">
-        <div className="section-title"><h2>Suas vagas abertas</h2><Link to="/vagas" className="small">Ver todas</Link></div>
-        {items && open.length === 0 && <Empty icon="file" title="Nenhuma vaga aberta"><p className="small">Publique um plantão ou uma sala para começar a receber interessados.</p></Empty>}
+        <div className="section-title"><h2>{isRooms ? 'Seus horários abertos' : 'Suas vagas abertas'}</h2><Link to="/vagas" className="small">{isRooms ? 'Ver todos' : 'Ver todas'}</Link></div>
+        {items && open.length === 0 && <Empty icon="file" title={isRooms ? 'Nenhum horário aberto' : 'Nenhuma vaga aberta'}><p className="small">Publique um plantão ou uma sala para começar a receber interessados.</p></Empty>}
         <div className="rows">
           {open.slice(0, 6).map((l) => (
             <ListingRow
@@ -228,8 +241,8 @@ function SpaceHome() {
               to={`/vagas/${l.id}`}
               right={
                 <span className="row" style={{ gap: 6 }}>
-                  {l.interested > 0 && <span className="chip ok"><Icon name="heart" size={12} /> {l.interested}</span>}
-                  {l.matches > 0 && <span className="chip"><Icon name="chat" size={12} /> {l.matches}</span>}
+                  {l.interested > 0 && <span className="chip ok">{l.interested} {l.interested === 1 ? 'interessado' : 'interessados'}</span>}
+                  {l.matches > 0 && <span className="chip">{l.matches} {l.matches === 1 ? 'conversa' : 'conversas'}</span>}
                 </span>
               }
             />

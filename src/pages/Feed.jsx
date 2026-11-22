@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, brl, dateBR } from '../api.js';
 import { useApp } from '../App.jsx';
-import { SwipeCard, ListingCardContent, Modal, DateStrip, Empty } from '../components.jsx';
+import { SwipeCard, ListingCardContent, Modal, DateStrip, Empty, UrgentConfirm } from '../components.jsx';
 import { ListingRow } from './Home.jsx';
 import Icon from '../icons.jsx';
 
@@ -28,6 +28,9 @@ export default function Feed() {
   const [counter, setCounter] = useState('');
   const [matchPop, setMatchPop] = useState(null);
   const [detail, setDetail] = useState(null);
+  const [history, setHistory] = useState([]); // cartões já vistos nesta sessão, para voltar
+  const [urgentFor, setUrgentFor] = useState(null);
+  const [accepting, setAccepting] = useState(false);
 
   const load = () => {
     setError(null);
@@ -62,6 +65,7 @@ export default function Feed() {
 
   const swipe = async (l, value, counterOffer) => {
     removeItem(l.id);
+    setHistory((h) => [...h.slice(-19), { l, kind, value }]);
     try {
       const r = await api(`/listings/${l.id}/swipe`, { method: 'POST', body: { value, counter_offer: counterOffer } });
       if (r.match_id) setMatchPop({ id: r.match_id, l });
@@ -72,13 +76,35 @@ export default function Feed() {
   };
 
   const acceptUrgent = async (l) => {
+    setAccepting(true);
     try {
       const r = await api(`/listings/${l.id}/accept-urgent`, { method: 'POST' });
       toast('Plantão confirmado! Você foi o primeiro a aceitar.');
       navigate(`/matches/${r.match_id}`);
     } catch (e) {
       toast(e.message);
+      setUrgentFor(null);
       load();
+    } finally {
+      setAccepting(false);
+    }
+  };
+
+  // Voltar: traz o último cartão de volta para o topo e desfaz a escolha feita nele.
+  const lastSeen = [...history].reverse().find((h) => h.kind === kind);
+  const undo = async () => {
+    if (!lastSeen) return;
+    const { l, value } = lastSeen;
+    try {
+      await api(`/listings/${l.id}/swipe`, { method: 'DELETE' });
+      setHistory((h) => h.filter((x) => x !== lastSeen));
+      setFeeds((fs) => ({ ...fs, [kind]: { ...fs[kind], items: [l, ...fs[kind].items.filter((x) => x.id !== l.id)] } }));
+      setSort('perto');
+      setDay((d) => (d && d !== l.date ? null : d));
+      toast(value === 'like' ? 'Interesse desfeito. O cartão voltou.' : 'Cartão anterior de volta.');
+    } catch (e) {
+      toast(e.message);
+      setHistory((h) => h.filter((x) => x !== lastSeen));
     }
   };
 
@@ -87,7 +113,10 @@ export default function Feed() {
       {items.length === 0 && (
         <Empty icon={kind === 'plantao' ? 'steth' : 'door'} title="Você viu tudo por aqui">
           <p className="small">Não há mais {noun(2)} {day ? `em ${dateBR(day)}` : 'no seu raio'}. Mude a data ou o tipo para continuar.</p>
-          <button className="btn-dark" onClick={() => setStarted(false)}>Mudar filtros</button>
+          <div className="row" style={{ justifyContent: 'center' }}>
+            {lastSeen && <button onClick={undo}><Icon name="undo" size={16} /> Voltar ao anterior</button>}
+            <button className="btn-dark" onClick={() => setStarted(false)}>Mudar filtros</button>
+          </div>
         </Empty>
       )}
       {items.length > 0 && view === 'cards' && (
@@ -99,9 +128,10 @@ export default function Feed() {
             </SwipeCard>
           </div>
           {top.urgent && kind === 'plantao' && (
-            <button className="btn-dark btn-block" onClick={() => acceptUrgent(top)}><Icon name="bolt" /> Aceitar agora (o primeiro leva)</button>
+            <button className="btn-dark btn-block" onClick={() => setUrgentFor(top)}><Icon name="bolt" /> Aceitar agora (o primeiro leva)</button>
           )}
           <div className="actions">
+            <button className="round small" title="Voltar ao cartão anterior" aria-label="Voltar ao cartão anterior" disabled={!lastSeen} onClick={undo}><Icon name="undo" size={20} /></button>
             <button className="round nope" title="Passar" aria-label="Passar" onClick={() => swipe(top, 'pass')}><Icon name="x" size={26} stroke={2.2} /></button>
             {kind === 'plantao' && (
               <button className="round small" title="Contraproposta" aria-label="Contraproposta" onClick={() => { setCounter(String(Math.max(top.price, Math.ceil(data.min_rate / (1 - feePct / 100) / 10) * 10))); setCounterFor(top); }}>
@@ -172,6 +202,11 @@ export default function Feed() {
             Até {data.radius_km ?? me.profile.radius_km} km de você{kind === 'plantao' ? ` · a partir de ${brl(data.min_rate)}` : ''}
           </p>
         )}
+        {kind === 'plantao' && data?.hidden_by_profile > 0 && (
+          <p className="center tiny muted" style={{ margin: '4px 0 0' }}>
+            {data.hidden_by_profile} {data.hidden_by_profile === 1 ? 'plantão fora' : 'plantões fora'} da sua especialidade, dos seus dias ou turnos {data.hidden_by_profile === 1 ? 'ficou oculto' : 'ficaram ocultos'}. <Link to="/perfil">Ajustar no perfil</Link>
+          </p>
+        )}
       </div>
 
       {started && data && (
@@ -183,7 +218,7 @@ export default function Feed() {
                 <div className="title">{kind === 'plantao' ? 'Plantões' : 'Salas'} · {day ? dateBR(day) : 'qualquer data'}</div>
                 <div className="tiny muted">{items.length} {items.length === 1 ? 'restante' : 'restantes'}</div>
               </div>
-              <button className="icon-btn" style={{ width: 38, height: 38 }} onClick={() => setView(view === 'cards' ? 'list' : 'cards')} aria-label={view === 'cards' ? 'Ver em lista' : 'Ver em cartões'}>
+              <button className="icon-btn" onClick={() => setView(view === 'cards' ? 'list' : 'cards')} aria-label={view === 'cards' ? 'Ver em lista' : 'Ver em cartões'}>
                 <Icon name={view === 'cards' ? 'list' : 'cards'} size={18} />
               </button>
             </div>
@@ -191,6 +226,8 @@ export default function Feed() {
           </div>
         </div>
       )}
+
+      {urgentFor && <UrgentConfirm l={urgentFor} busy={accepting} onClose={() => setUrgentFor(null)} onConfirm={() => acceptUrgent(urgentFor)} />}
 
       {detail && (
         <Modal onClose={() => setDetail(null)}>
@@ -210,7 +247,7 @@ export default function Feed() {
             <h2>Contraproposta</h2>
             <p className="small muted">A clínica oferece {brl(counterFor.price)} (você receberia {brl(counterFor.pro_receives)}). Quanto a clínica precisaria pagar para você topar?</p>
             <label className="field">Valor pago pela clínica (R$)
-              <input type="number" value={counter} onChange={(e) => setCounter(e.target.value)} min={counterFor.price} step="10" />
+              <input type="number" value={counter} onChange={(e) => setCounter(e.target.value)} min="0" step="any" inputMode="decimal" />
             </label>
             <div className="price">
               <div className="line"><span>Taxa ({feePct}%)</span><span>− {brl((Number(counter) * feePct) / 100)}</span></div>

@@ -365,3 +365,48 @@ export function seedPhotos(db) {
     }
   }
 }
+
+// Movimento para a conta demo de locador (salas@demo.com): um pedido pendente,
+// uma reserva confirmada e uma concluída com avaliação. Roda uma vez por banco.
+export function seedRoomsDemo(db) {
+  const sql = db.ctx.storage.sql;
+  const get = (q, ...a) => sql.exec(q, ...a).toArray()[0];
+  if (get("SELECT value FROM settings WHERE key='salas_demo_v'")?.value === '1') return;
+  const idOf = (email) => get('SELECT id FROM users WHERE email = ?', email)?.id;
+  const salas = idOf('salas@demo.com');
+  const carlos = idOf('carlos@demo.com');
+  const ana = idOf('ana@demo.com');
+  sql.exec("INSERT OR REPLACE INTO settings (key, value) VALUES ('salas_demo_v', '1')");
+  if (!salas || !carlos || !ana) return;
+  const other = get("SELECT u.id FROM users u JOIN professionals p ON p.user_id = u.id WHERE u.is_demo = 1 AND u.verified = 1 AND p.profession IN ('nutricionista','psicologo','fisioterapeuta') ORDER BY u.id LIMIT 1")?.id || ana;
+  const last = () => get('SELECT last_insert_rowid() AS id').id;
+  const listing = (title, profession, date, start, end, price, status, description) => {
+    sql.exec('INSERT INTO listings (space_id, kind, title, profession, date, start_time, end_time, price, status, description) VALUES (?,?,?,?,?,?,?,?,?,?)', salas, 'sala', title, profession, date, start, end, price, status, description);
+    return last();
+  };
+  const like = (l, p, side) => sql.exec("INSERT OR REPLACE INTO likes (listing_id, pro_id, side, value) VALUES (?,?,?,'like')", l, p, side);
+  const match = (l, p, status, price, confirmed) => {
+    like(l, p, 'pro'); like(l, p, 'space');
+    sql.exec(`INSERT INTO matches (listing_id, pro_id, status, agreed_price, fee_pct, confirmed_at) VALUES (?,?,?,?,15,${confirmed ? "datetime('now')" : 'NULL'})`, l, p, status, price);
+    return last();
+  };
+  const msg = (m, from, body) => sql.exec('INSERT INTO messages (match_id, sender_id, body) VALUES (?,?,?)', m, from, body);
+
+  // 1. Pedido pendente: Dr. Carlos quer o consultório odontológico.
+  const pend = listing('Consultório odontológico (sábado manhã)', 'dentista', dayPlus(4), '08:00', '12:00', 200, 'aberta', 'Cadeira odontológica completa, autoclave compartilhada.');
+  const m1 = match(pend, carlos, 'match', 200, false);
+  msg(m1, carlos, 'Olá! Gostaria de reservar o consultório no sábado de manhã. Posso levar meu próprio instrumental?');
+
+  // 2. Reserva confirmada: Dra. Ana, sala com maca.
+  const conf = listing('Sala 2 com maca (tarde)', null, dayPlus(2), '13:00', '18:00', 130, 'preenchida', 'Sala de 12 m² com maca, pia e ar-condicionado.');
+  const m2 = match(conf, ana, 'confirmado', 130, true);
+  msg(m2, ana, 'Boa tarde! Preciso da sala para atender 6 pacientes.');
+  msg(m2, salas, 'Reserva confirmada. A recepção abre às 12h30 e a chave fica com a secretária.');
+
+  // 3. Reserva concluída e avaliada pelos dois lados.
+  const done = listing('Sala 5 ampla (manhã)', null, dayPlus(-3), '08:00', '12:00', 140, 'preenchida', 'Ideal para nutrição ou fisioterapia.');
+  const m3 = match(done, other, 'concluido', 140, true);
+  msg(m3, salas, 'Obrigado por usar o espaço! Qualquer coisa, é só chamar.');
+  sql.exec('INSERT OR IGNORE INTO ratings (match_id, from_user, to_user, stars, comment) VALUES (?,?,?,?,?)', m3, salas, other, 5, 'Pontual e deixou a sala em ordem.');
+  sql.exec('INSERT OR IGNORE INTO ratings (match_id, from_user, to_user, stars, comment) VALUES (?,?,?,?,?)', m3, other, salas, 5, 'Sala limpa, recepção atenciosa.');
+}

@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import { Routes, Route, Navigate, NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { api, getToken, setToken } from './api.js';
 import Login from './pages/Login.jsx';
+import PublicListing from './pages/PublicListing.jsx';
 import Register from './pages/Register.jsx';
 import Profile from './pages/Profile.jsx';
 import Feed from './pages/Feed.jsx';
@@ -77,6 +78,7 @@ export default function App() {
           <Routes>
             <Route path="/entrar" element={me ? <Navigate to={homeFor(me)} /> : <Login />} />
             <Route path="/cadastro" element={me ? <Navigate to={homeFor(me)} /> : <Register />} />
+            <Route path="/v/:id" element={<PublicListing />} />
             <Route path="/*" element={me ? <Authed /> : <Navigate to="/entrar" />} />
           </Routes>
         </main>
@@ -131,7 +133,7 @@ function TopBar() {
             {pending > 0 && <span className="badge">{pending}</span>}
           </NavLink>
         )}
-        <button className="icon-btn" onClick={logout} aria-label="Sair" title="Sair"><Icon name="logout" /></button>
+        {me.user.role === 'admin' && <button className="icon-btn" onClick={logout} aria-label="Sair" title="Sair"><Icon name="logout" /></button>}
       </div>
     </header>
   );
@@ -151,14 +153,15 @@ function usePendingMatches() {
 function BottomNav() {
   const { me } = useApp();
   const pending = usePendingMatches();
+  const isRooms = me.profile?.space_type === 'sala_avulsa';
   const items = me.user.role === 'pro'
     ? [['/inicio', 'home', 'Início'], ['/mapa', 'map', 'Mapa'], ['/explorar', 'cards', 'Explorar'], ['/matches', 'chat', 'Matches'], ['/perfil', 'user', 'Perfil']]
-    : [['/inicio', 'home', 'Início'], ['/mapa', 'map', 'Mapa'], ['/vagas/nova', 'plus', 'Publicar'], ['/matches', 'chat', 'Matches'], ['/perfil', 'building', 'Perfil']];
+    : [['/inicio', 'home', 'Início'], ['/vagas', 'calendar', isRooms ? 'Minhas salas' : 'Escala'], ['/vagas/nova', 'plus', 'Publicar'], ['/mapa', 'map', 'Mapa', 'wide-only'], ['/matches', 'chat', isRooms ? 'Reservas' : 'Matches'], ['/perfil', 'building', 'Perfil']];
   return (
     <nav className="bottomnav">
       <div className="nav-brand"><Logo size={28} /><span>Plantonistas</span></div>
-      {items.map(([to, ico, label]) => (
-        <NavLink key={to} to={to} end>
+      {items.map(([to, ico, label, cls]) => (
+        <NavLink key={to} to={to} end className={cls}>
           <span className="ico"><Icon name={ico} size={20} /></span>
           {label}
           {to === '/matches' && pending > 0 && <span className="badge">{pending}</span>}

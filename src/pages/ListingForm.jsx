@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../api.js';
 import { useApp } from '../App.jsx';
 import { PROFESSIONS } from '../shared/catalog.js';
@@ -7,6 +7,16 @@ import { PriceBox, DateStrip } from '../components.jsx';
 import Icon from '../icons.jsx';
 
 const tomorrow = () => { const d = new Date(); d.setDate(d.getDate() + 1); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+const localISO = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString();
+// "Cobrir falta agora": urgente, hoje, da próxima hora cheia até a troca de turno (07h ou 19h).
+const coverNow = () => {
+  const d = new Date();
+  d.setMinutes(0, 0, 0);
+  d.setHours(d.getHours() + 1);
+  const h = d.getHours();
+  const end = h >= 7 && h < 19 ? '19:00' : '07:00';
+  return { kind: 'plantao', title: 'Cobertura urgente', profession: 'medico', specialty: '', date: localISO(d).slice(0, 10), start_time: localISO(d).slice(11, 16), end_time: end, patients: '', price: '', urgent: true, description: '' };
+};
 const SLOTS = {
   plantao: [['Manhã', '07:00', '13:00'], ['Tarde', '13:00', '19:00'], ['12h dia', '07:00', '19:00'], ['12h noite', '19:00', '07:00'], ['24h', '07:00', '07:00']],
   sala: [['Manhã', '08:00', '12:00'], ['Tarde', '13:00', '18:00'], ['Noite', '18:00', '22:00'], ['Dia todo', '08:00', '18:00']],
@@ -17,8 +27,10 @@ export default function ListingForm() {
   const { id } = useParams();
   const navigate = useNavigate();
   const defaultKind = me.profile?.space_type === 'sala_avulsa' ? 'sala' : 'plantao';
-  const [f, setF] = useState({ kind: defaultKind, title: '', profession: defaultKind === 'sala' ? '' : 'medico', specialty: '', date: tomorrow(), start_time: '07:00', end_time: '19:00', patients: '', price: '', urgent: false, description: '' });
-  const [custom, setCustom] = useState(false);
+  const [params] = useSearchParams();
+  const urgentNow = !id && params.get('urgente') === '1';
+  const [f, setF] = useState(urgentNow ? coverNow() : { kind: defaultKind, title: '', profession: defaultKind === 'sala' ? '' : 'medico', specialty: '', date: tomorrow(), start_time: '07:00', end_time: '19:00', patients: '', price: '', urgent: false, description: '' });
+  const [custom, setCustom] = useState(urgentNow);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
@@ -41,7 +53,7 @@ export default function ListingForm() {
     try {
       if (id) {
         await api(`/listings/${id}`, { method: 'PUT', body: f });
-        toast('Vaga atualizada.');
+        toast(isPlantao ? 'Vaga atualizada.' : 'Horário atualizado.');
         navigate(`/vagas/${id}`);
       } else {
         const r = await api('/listings', { method: 'POST', body: f });
@@ -57,7 +69,7 @@ export default function ListingForm() {
 
   return (
     <form className="stack" onSubmit={submit}>
-      <h1 className="display" style={{ marginBottom: 0 }}>{id ? <>Editar <b>vaga</b></> : <>Publicar <b>{isPlantao ? 'plantão' : 'sala'}</b></>}</h1>
+      <h1 className="display" style={{ marginBottom: 0 }}>{id ? <>Editar <b>{isPlantao ? 'vaga' : 'horário'}</b></> : urgentNow ? <>Cobrir falta <b>agora</b></> : <>Publicar <b>{isPlantao ? 'plantão' : 'sala'}</b></>}</h1>
       {!id && (
         <div className="seg">
           <button type="button" className={isPlantao ? 'on' : ''} onClick={() => setF({ ...f, kind: 'plantao', profession: f.profession || 'medico', start_time: '07:00', end_time: '19:00' })}><Icon name="steth" size={16} /> Plantão</button>
@@ -89,7 +101,7 @@ export default function ListingForm() {
 
       <div className="card stack">
         <div className="row between"><h3 style={{ margin: 0 }}>Data</h3><span className="small muted">{new Date(f.date + 'T12:00').toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })}</span></div>
-        <DateStrip value={f.date} onChange={(d) => setF({ ...f, date: d })} days={21} />
+        <DateStrip value={f.date} onChange={(d) => setF({ ...f, date: d })} days={urgentNow ? 3 : 21} />
         <h3 style={{ margin: '8px 0 0' }}>Horário</h3>
         <div className="slots">
           {slots.map((s) => (
@@ -110,7 +122,7 @@ export default function ListingForm() {
       <div className="card stack">
         {isPlantao && <label className="field">Pacientes agendados<input type="number" min="0" value={f.patients} onChange={set('patients')} /></label>}
         <label className="field">{isPlantao ? 'Valor que você paga pelo plantão (R$)' : 'Preço do turno (R$)'}
-          <input type="number" min="1" step="10" value={f.price} onChange={set('price')} required />
+          <input type="number" inputMode="decimal" min="0" step="any" value={f.price} onChange={set('price')} required />
         </label>
         {Number(f.price) > 0 && <PriceBox kind={f.kind} price={Number(f.price)} feePct={me.fee_pct} perspective="space" />}
         {isPlantao && (

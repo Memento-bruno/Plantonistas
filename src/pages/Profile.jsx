@@ -7,7 +7,8 @@ import { MapPicker, ChipSelect, useGeolocation, RatingChip, Avatar, VerifiedChip
 import Icon from '../icons.jsx';
 
 export default function Profile() {
-  const { me, setMe, toast } = useApp();
+  const { me, setMe, toast, logout } = useApp();
+  const [leaving, setLeaving] = useState(false);
   const navigate = useNavigate();
   const isPro = me.user.role === 'pro';
   const p = me.profile || {};
@@ -215,6 +216,9 @@ export default function Profile() {
       </div>
 
       <button className="btn-dark btn-block btn-lg" disabled={busy}>{busy ? 'Salvando…' : 'Salvar perfil'}</button>
+      <button type="button" className="btn-ghost btn-block btn-danger" onClick={() => (leaving ? logout() : setLeaving(true))} onBlur={() => setLeaving(false)}>
+        <Icon name="logout" size={18} /> {leaving ? 'Toque de novo para sair' : 'Sair da conta'}
+      </button>
     </form>
   );
 }

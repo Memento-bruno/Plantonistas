@@ -162,6 +162,7 @@ export function ChipSelect({ options, value, onChange, multi = true }) {
             type="button"
             key={id}
             className={'chip chip-toggle' + (on ? ' on' : '')}
+            aria-pressed={on}
             onClick={() => {
               if (!multi) return onChange(id);
               const next = new Set(set);
@@ -306,6 +307,7 @@ export function ListingCardContent({ l, feePct }) {
           {l.urgent && <span className="chip glass"><Icon name="bolt" size={13} /> Urgente</span>}
           {l.space_interested && <span className="chip glass"><Icon name="heart" size={13} /> Interessada em você</span>}
           {l.below_min && <span className="chip glass">Abaixo do seu mínimo</span>}
+          {l.conflict && <span className="chip glass">Choque de horário</span>}
         </div>
         <h2>{l.title}</h2>
         <div className="sub">{l.space?.name} · {spaceTypeLabel(l.space?.space_type)}</div>
@@ -448,4 +450,56 @@ export function useGeolocation() {
       );
     });
   return { ...state, locate };
+}
+
+// Resumo antes de se comprometer com um plantão urgente.
+export function UrgentConfirm({ l, onClose, onConfirm, busy }) {
+  return (
+    <Modal onClose={onClose}>
+      <div className="stack">
+        <div className="row" style={{ gap: 10 }}><KindTile kind="plantao" urgent /><h2 style={{ margin: 0 }}>Aceitar este plantão?</h2></div>
+        <p className="small muted" style={{ margin: 0 }}>Ao aceitar, o plantão fica confirmado na hora no seu nome, sem esperar a clínica.</p>
+        <dl className="kv">
+          <dt>Plantão</dt><dd>{l.title}</dd>
+          <dt>Clínica</dt><dd>{l.space?.name}</dd>
+          <dt>Quando</dt><dd>{dateBR(l.date)}, {l.start_time}–{l.end_time}</dd>
+          <dt>Região</dt><dd>{l.space?.city_label || 'Informada após aceitar'} · {km(l.distance_km)}</dd>
+          <dt>Você recebe</dt><dd><strong>{brl(l.pro_receives)}</strong> (clínica paga {brl(l.price)})</dd>
+        </dl>
+        {l.conflict && <div className="error small">{l.conflict}</div>}
+        <p className="small muted" style={{ margin: 0 }}>Se precisar cancelar depois, avise com antecedência e informe o motivo: a vaga volta como urgente para outro profissional.</p>
+        <div className="row">
+          <button className="grow" onClick={onClose}>Voltar</button>
+          <button className="grow btn-dark" disabled={busy || !!l.conflict} onClick={onConfirm}><Icon name="bolt" size={18} /> {busy ? 'Confirmando…' : 'Aceitar plantão'}</button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+// Confirmação com motivo obrigatório (cancelamentos).
+export function ReasonModal({ title, text, confirmLabel, options = [], onClose, onConfirm }) {
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const ok = reason.trim().length >= 3;
+  return (
+    <Modal onClose={onClose}>
+      <form className="stack" onSubmit={async (e) => { e.preventDefault(); if (!ok) return; setBusy(true); await onConfirm(reason.trim()); setBusy(false); }}>
+        <h2 style={{ margin: 0 }}>{title}</h2>
+        <p className="small muted" style={{ margin: 0 }}>{text}</p>
+        {options.length > 0 && (
+          <div className="chips">
+            {options.map((o) => <button type="button" key={o} className={'chip chip-toggle' + (reason === o ? ' on' : '')} aria-pressed={reason === o} onClick={() => setReason(o)}>{o}</button>)}
+          </div>
+        )}
+        <label className="field">Motivo (a outra parte vai ver)
+          <textarea value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} required placeholder="Explique em poucas palavras" />
+        </label>
+        <div className="row">
+          <button type="button" className="grow" onClick={onClose}>Voltar</button>
+          <button className="grow btn-danger" disabled={!ok || busy}>{busy ? 'Cancelando…' : confirmLabel}</button>
+        </div>
+      </form>
+    </Modal>
+  );
 }

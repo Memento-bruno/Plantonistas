@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
-import { hashPassword, randomHex, distanceKm, parseJSON, today } from './lib.js';
-import { seedDemo, seedRegion, seedPhotos, recenterDemo, DEFAULT_CENTER, DEMO_PASSWORD } from './seed.js';
+import { hashPassword, randomHex, distanceKm, parseJSON, today, span, hasEnded, overlaps, dayOf, shiftOf } from './lib.js';
+import { seedDemo, seedRegion, seedPhotos, seedRoomsDemo, recenterDemo, DEFAULT_CENTER, DEMO_PASSWORD } from './seed.js';
 import { SCHEMA } from './schema.js';
 import { netFor, PROFESSIONS, SPACE_TYPES } from '../src/shared/catalog.js';
 
@@ -94,6 +94,7 @@ async function ensureDb(c) {
   if (n === 0) await seedDemo(c.env.db, DEFAULT_CENTER);
   // Dados extras espalhados pela Grande São Paulo (aditivo; não apaga nada).
   await seedRegion(c.env.db);
+  seedRoomsDemo(c.env.db);
   seedPhotos(c.env.db);
   ready = true;
 }
@@ -244,6 +245,26 @@ app.get('/api/photos/:id', (c) => {
   return new Response(bin, { headers: { 'Content-Type': m[1], 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' } });
 });
 
+// ---------- compatibilidade vaga × profissional ----------
+// Devolve o motivo pelo qual o plantão não combina com o perfil, ou null se combina.
+function mismatch(l, p) {
+  if (l.kind !== 'plantao') return null;
+  const specs = parseJSON(p.specialties);
+  if (l.specialty && specs.length && !specs.includes(l.specialty)) return 'especialidade';
+  const days = parseJSON(p.available_days);
+  if (days.length && !days.includes(dayOf(l.date))) return 'dia';
+  const shifts = parseJSON(p.available_shifts);
+  if (shifts.length && !shifts.includes(shiftOf(l.start_time))) return 'turno';
+  return null;
+}
+// Compromisso já confirmado do profissional que choca com o horário da vaga.
+function conflictFor(c, proId, l, exceptMatchId = 0) {
+  const rows = all(c, `SELECT l.id, l.title, l.date, l.start_time, l.end_time FROM matches m JOIN listings l ON l.id = m.listing_id
+    WHERE m.pro_id = ? AND m.status = 'confirmado' AND m.id <> ? AND l.id <> ? AND l.date BETWEEN date(?, '-1 day') AND date(?, '+1 day')`, proId, exceptMatchId, l.id, l.date, l.date);
+  return rows.find((o) => overlaps(l, o)) || null;
+}
+const conflictMsg = (o) => `Choque de horário com "${o.title}" (${o.date.split('-').reverse().join('/')}, ${o.start_time}–${o.end_time}).`;
+
 // ---------- feed do profissional ----------
 app.get('/api/feed', need('pro'), (c) => {
   const u = c.get('user');
@@ -261,10 +282,15 @@ app.get('/api/feed', need('pro'), (c) => {
        AND NOT EXISTS (SELECT 1 FROM likes k WHERE k.listing_id = l.id AND k.pro_id = ? AND k.side = 'pro')`,
     u.id, kind, today(), p.profession, u.id);
   const items = [];
+  let hiddenByProfile = 0;
   for (const l of rows) {
     const d = distanceKm(p.lat, p.lng, l.s_lat, l.s_lng);
     if (d === null || d > p.radius_km) continue;
+    // Fora da especialidade, dos dias ou dos turnos do perfil só aparece se o espaço já curtiu.
+    if (l.space_vote !== 'like' && mismatch(l, p)) { hiddenByProfile++; continue; }
     const out = listingOut(l, feePct);
+    const clash = conflictFor(c, u.id, l);
+    out.conflict = clash ? conflictMsg(clash) : null;
     out.below_min = kind === 'plantao' && out.net < p.min_rate;
     if (out.below_min && !showAll) continue;
     out.distance_km = Math.round(d * 10) / 10;
@@ -279,7 +305,7 @@ app.get('/api/feed', need('pro'), (c) => {
         return d !== null && d <= p.radius_km && netFor(l.price, feePct) < p.min_rate;
       }).length
     : 0;
-  return c.json({ items, hidden_below_min: hidden, min_rate: p.min_rate, radius_km: p.radius_km });
+  return c.json({ items, hidden_below_min: hidden, hidden_by_profile: hiddenByProfile, min_rate: p.min_rate, radius_km: p.radius_km, verified: !!p.verified });
 });
 
 function maybeMatch(c, listingId, proId) {
@@ -307,6 +333,26 @@ app.post('/api/listings/:id/swipe', need('pro'), async (c) => {
   return c.json({ ok: true, match_id: matchId });
 });
 
+// Desfaz a última escolha (passar ou interesse) enquanto ela ainda não virou combinado.
+app.delete('/api/listings/:id/swipe', need('pro'), (c) => {
+  const u = c.get('user');
+  const id = Number(c.req.param('id'));
+  const m = one(c, 'SELECT id, status FROM matches WHERE listing_id=? AND pro_id=?', id, u.id);
+  if (m && m.status !== 'cancelado') return err(c, 409, 'Essa vaga já virou match. Para desistir, cancele pela conversa.');
+  run(c, "DELETE FROM likes WHERE listing_id=? AND pro_id=? AND side='pro'", id, u.id);
+  return c.json({ ok: true });
+});
+
+// Página pública da vaga (link para compartilhar): sem endereço, contatos ou posição exata.
+app.get('/api/public/listings/:id', (c) => {
+  const l = one(c, 'SELECT * FROM listings WHERE id=?', Number(c.req.param('id')));
+  if (!l) return err(c, 404, 'Vaga não encontrada.');
+  const s = publicSpace(c, spaceRow(c, l.space_id));
+  const out = listingOut(l, fee(c));
+  out.space = { name: s.name, space_type: s.space_type, city_label: s.city_label, verified: s.verified, rating: s.rating, photos: s.photos, structure: s.structure, description: s.description };
+  return c.json(out);
+});
+
 // Atalho "Uber": vaga urgente, quem aceitar primeiro leva.
 app.post('/api/listings/:id/accept-urgent', need('pro'), (c) => {
   const u = c.get('user');
@@ -314,6 +360,9 @@ app.post('/api/listings/:id/accept-urgent', need('pro'), (c) => {
   const l = one(c, "SELECT * FROM listings WHERE id=? AND urgent=1 AND kind='plantao'", id);
   if (!l) return err(c, 404, 'Vaga urgente não encontrada.');
   if (l.status !== 'aberta') return err(c, 409, 'Outro profissional aceitou esta vaga antes.');
+  if (!u.verified) return err(c, 403, 'Só profissionais com registro verificado podem aceitar plantão urgente. Seu registro ainda está em análise.');
+  const clash = conflictFor(c, u.id, l);
+  if (clash) return err(c, 409, conflictMsg(clash) + ' Cancele o outro compromisso antes de aceitar.');
   run(c, "INSERT OR REPLACE INTO likes (listing_id, pro_id, side, value) VALUES (?,?,'pro','like')", id, u.id);
   run(c, "INSERT OR REPLACE INTO likes (listing_id, pro_id, side, value) VALUES (?,?,'space','like')", id, u.id);
   let matchId = one(c, 'SELECT id FROM matches WHERE listing_id=? AND pro_id=?', id, u.id)?.id;
@@ -343,6 +392,8 @@ function validListing(b) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(b.date || '')) return 'Informe a data.';
   if (!b.start_time || !b.end_time) return 'Informe o horário.';
   if (!(Number(b.price) > 0)) return 'Informe um valor maior que zero.';
+  if (b.kind === 'sala' && b.end_time <= b.start_time) return 'O fim precisa ser depois do início.';
+  if (b.date < today()) return 'Escolha uma data de hoje em diante.';
   if (b.kind === 'plantao' && !b.profession) return 'Escolha a profissão do plantão.';
   return null;
 }
@@ -375,11 +426,18 @@ app.put('/api/listings/:id', need('space'), async (c) => {
   return c.json({ ok: true });
 });
 
-app.post('/api/listings/:id/cancel', need('space'), (c) => {
+app.post('/api/listings/:id/cancel', need('space'), async (c) => {
   const u = c.get('user');
   const id = Number(c.req.param('id'));
   const l = one(c, 'SELECT * FROM listings WHERE id=? AND space_id=?', id, u.id);
   if (!l) return err(c, 404, 'Vaga não encontrada.');
+  const b = await c.req.json().catch(() => ({}));
+  const reason = String(b.reason || '').trim().slice(0, 300);
+  if (reason.length < 3) return err(c, 400, 'Informe o motivo do cancelamento.');
+  // Avisa na conversa todo mundo que já tinha combinado ou estava conversando.
+  for (const m of all(c, "SELECT id FROM matches WHERE listing_id=? AND status IN ('match','confirmado')", id)) {
+    run(c, 'INSERT INTO messages (match_id, sender_id, body) VALUES (?,?,?)', m.id, u.id, `${l.kind === 'plantao' ? 'Esta vaga foi cancelada' : 'Este horário foi cancelado'} pelo espaço. Motivo: ${reason}`);
+  }
   run(c, "UPDATE listings SET status='cancelada' WHERE id=?", id);
   run(c, "UPDATE matches SET status='cancelado' WHERE listing_id=? AND status IN ('match','confirmado')", id);
   return c.json({ ok: true });
@@ -426,7 +484,11 @@ app.get('/api/listings/:id/candidates', need('space'), (c) => {
     // Fora do raio do profissional ou abaixo do mínimo só aparece se ele mesmo curtiu.
     if (!liked && d > p.radius_km) continue;
     if (!liked && l.kind === 'plantao' && net < p.min_rate) continue;
-    items.push({ ...publicPro(c, p, { distance: d }), pro_interested: liked, counter_offer: p.counter_offer });
+    // Especialidade, dias e turnos do perfil; quem já curtiu a vaga aparece mesmo assim.
+    if (!liked && mismatch(l, p)) continue;
+    const clash = conflictFor(c, p.id, l);
+    if (clash && !liked) continue;
+    items.push({ ...publicPro(c, p, { distance: d }), pro_interested: liked, counter_offer: p.counter_offer, conflict: clash ? 'Já tem compromisso confirmado neste horário.' : null });
   }
   items.sort((a, b) => (b.pro_interested - a.pro_interested) || (a.distance_km - b.distance_km));
   return c.json({ listing: listingOut(l, feePct), items });
@@ -490,6 +552,7 @@ function matchOut(c, m, viewer) {
   const myRating = one(c, 'SELECT stars FROM ratings WHERE match_id=? AND from_user=?', m.id, viewer.id);
   return {
     id: m.id, status: m.status, via_urgent: !!m.via_urgent, created_at: m.created_at, confirmed_at: m.confirmed_at,
+    ended: hasEnded(l), starts_at: span(l)[0], ends_at: span(l)[1],
     listing: listingOut(l, feePct),
     price: {
       agreed: m.agreed_price, fee_pct: feePct, fee_value,
@@ -541,6 +604,7 @@ app.post('/api/matches/:id/confirm', need('space'), (c) => {
   if (m.status !== 'match') return err(c, 400, 'Este match não pode ser confirmado.');
   const l = one(c, 'SELECT * FROM listings WHERE id=?', m.listing_id);
   if (l.status !== 'aberta') return err(c, 409, 'A vaga já foi preenchida ou cancelada.');
+  if (conflictFor(c, m.pro_id, l, m.id)) return err(c, 409, 'Este profissional já tem outro compromisso confirmado neste horário.');
   run(c, "UPDATE matches SET status='confirmado', confirmed_at=datetime('now') WHERE id=?", m.id);
   run(c, "UPDATE matches SET status='cancelado' WHERE listing_id=? AND id<>? AND status='match'", m.listing_id, m.id);
   run(c, "UPDATE listings SET status='preenchida' WHERE id=?", m.listing_id);
@@ -553,17 +617,37 @@ app.post('/api/matches/:id/complete', need(), (c) => {
   const m = matchFor(c, Number(c.req.param('id')));
   if (!m) return err(c, 404, 'Match não encontrado.');
   if (m.status !== 'confirmado') return err(c, 400, 'Só é possível concluir depois de confirmado.');
+  const l = one(c, 'SELECT * FROM listings WHERE id=?', m.listing_id);
+  if (!hasEnded(l)) return err(c, 400, `Só dá para concluir depois do fim do ${l.kind === 'plantao' ? 'plantão' : 'horário reservado'}.`);
   run(c, "UPDATE matches SET status='concluido' WHERE id=?", m.id);
   return c.json({ ok: true });
 });
 
-app.post('/api/matches/:id/cancel', need(), (c) => {
+app.post('/api/matches/:id/cancel', need(), async (c) => {
+  const u = c.get('user');
   const m = matchFor(c, Number(c.req.param('id')));
   if (!m) return err(c, 404, 'Match não encontrado.');
   if (m.status === 'concluido') return err(c, 400, 'Plantão já concluído.');
+  if (m.status === 'cancelado') return err(c, 400, 'Já estava cancelado.');
+  const b = await c.req.json().catch(() => ({}));
+  const reason = String(b.reason || '').trim().slice(0, 300);
+  if (reason.length < 3) return err(c, 400, 'Informe o motivo do cancelamento.');
+  const l = one(c, 'SELECT * FROM listings WHERE id=?', m.listing_id);
+  const what = m.status === 'confirmado' ? (l.kind === 'plantao' ? 'o plantão confirmado' : 'a reserva confirmada') : (l.kind === 'plantao' ? 'a conversa sobre o plantão' : 'o pedido da sala');
+  // A outra parte vê o aviso e o motivo na conversa.
+  run(c, 'INSERT INTO messages (match_id, sender_id, body) VALUES (?,?,?)', m.id, u.id, `Cancelei ${what}. Motivo: ${reason}`);
   run(c, "UPDATE matches SET status='cancelado' WHERE id=?", m.id);
-  if (m.status === 'confirmado') run(c, "UPDATE listings SET status='aberta' WHERE id=? AND status='preenchida'", m.listing_id);
-  return c.json({ ok: true });
+  let reopened = false;
+  if (m.status === 'confirmado') {
+    // Reabre a vaga; plantão que ainda não começou volta como urgente para cobrir rápido.
+    const urgent = l.kind === 'plantao' && !hasEnded(l) ? 1 : l.urgent;
+    run(c, "UPDATE listings SET status='aberta', urgent=? WHERE id=? AND status='preenchida'", urgent, m.listing_id);
+    // O profissional que saiu não recebe a mesma vaga de novo.
+    run(c, "DELETE FROM likes WHERE listing_id=? AND pro_id=? AND side='space'", m.listing_id, m.pro_id);
+    run(c, "UPDATE likes SET value='pass' WHERE listing_id=? AND pro_id=? AND side='pro'", m.listing_id, m.pro_id);
+    reopened = true;
+  }
+  return c.json({ ok: true, reopened });
 });
 
 app.post('/api/matches/:id/rate', need(), async (c) => {
@@ -571,11 +655,13 @@ app.post('/api/matches/:id/rate', need(), async (c) => {
   const m = matchFor(c, Number(c.req.param('id')));
   if (!m) return err(c, 404, 'Match não encontrado.');
   if (!['confirmado', 'concluido'].includes(m.status)) return err(c, 400, 'Avalie depois que o plantão for confirmado.');
+  const l = one(c, 'SELECT * FROM listings WHERE id=?', m.listing_id);
+  if (!hasEnded(l)) return err(c, 400, 'A avaliação abre depois do fim do horário combinado.');
   const b = await c.req.json();
   const stars = Math.max(1, Math.min(5, Number(b.stars) || 0));
   const to = u.id === m.pro_id ? m.space_id : m.pro_id;
   run(c, `INSERT INTO ratings (match_id, from_user, to_user, stars, comment) VALUES (?,?,?,?,?)
-          ON CONFLICT (match_id, from_user) DO UPDATE SET stars=excluded.stars, comment=excluded.comment`, m.id, u.id, to, stars, b.comment || null);
+          ON CONFLICT (match_id, from_user) DO UPDATE SET stars=excluded.stars, comment=COALESCE(excluded.comment, ratings.comment)`, m.id, u.id, to, stars, b.comment ? String(b.comment).slice(0, 500) : null);
   return c.json({ ok: true });
 });
 
@@ -627,6 +713,7 @@ app.post('/api/admin/reset', need('admin'), async (c) => {
   }
   await seedDemo(c.env.db, center);
   await seedRegion(c.env.db);
+  seedRoomsDemo(c.env.db);
   seedPhotos(c.env.db);
   return c.json({ ok: true });
 });

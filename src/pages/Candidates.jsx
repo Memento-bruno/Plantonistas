@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, brl, dateBR, km } from '../api.js';
 import { useApp } from '../App.jsx';
 import { professionLabel } from '../shared/catalog.js';
-import { SwipeCard, ProCardContent, MapView, Modal, PriceBox, KindTile, Empty, Avatar } from '../components.jsx';
+import { SwipeCard, ProCardContent, MapView, Modal, PriceBox, KindTile, Empty, Avatar, ReasonModal } from '../components.jsx';
 import Icon from '../icons.jsx';
 
 const STATUS = { aberta: 'Aberta', preenchida: 'Preenchida', cancelada: 'Cancelada' };
@@ -31,11 +31,23 @@ export default function Candidates() {
       toast(e.message);
     }
   };
-  const cancel = async () => {
-    if (!confirmCancel) return setConfirmCancel(true);
-    await api(`/listings/${id}/cancel`, { method: 'POST' });
-    toast('Vaga cancelada.');
-    navigate('/vagas');
+  const cancel = async (reason) => {
+    try {
+      await api(`/listings/${id}/cancel`, { method: 'POST', body: { reason } });
+      toast(data.listing.kind === 'plantao' ? 'Vaga cancelada.' : 'Horário cancelado.');
+      navigate('/vagas');
+    } catch (e) {
+      toast(e.message);
+    }
+  };
+  const share = async () => {
+    const l = data.listing;
+    const url = `${window.location.origin}/v/${l.id}`;
+    const text = `${l.urgent ? 'URGENTE: ' : ''}${l.title} · ${dateBR(l.date)}, ${l.start_time}–${l.end_time} · ${l.kind === 'plantao' ? `profissional recebe ${brl(l.net)}` : `${brl(l.price)} o turno`}. Candidate-se pelo Plantonistas: ${url}`;
+    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
+  };
+  const copyLink = async () => {
+    try { await navigator.clipboard.writeText(`${window.location.origin}/v/${data.listing.id}`); toast('Link copiado.'); } catch { toast('Não foi possível copiar o link.'); }
   };
   const items = data?.items || [];
   const points = useMemo(() => items.map((p) => ({ id: p.id, lat: p.region?.lat, lng: p.region?.lng, radiusKm: p.region?.radius_km, area: true, kind: 'pro', label: p.name })), [items]);
@@ -49,7 +61,7 @@ export default function Candidates() {
 
   return (
     <div className="stack">
-      <Link to="/inicio" className="btn btn-sm" style={{ alignSelf: 'flex-start' }}><Icon name="back" size={16} /> Voltar</Link>
+      <button type="button" className="btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => (window.history.state?.idx > 0 ? navigate(-1) : navigate('/vagas'))}><Icon name="back" size={16} /> Voltar</button>
       <div className="card stack">
         <div className="row" style={{ gap: 12 }}>
           <KindTile kind={l.kind} urgent={l.urgent} />
@@ -59,30 +71,40 @@ export default function Candidates() {
           </div>
           <span className={'chip ' + (l.status === 'aberta' ? 'ok' : 'gray')}>{STATUS[l.status]}</span>
         </div>
-        <details>
-          <summary className="small row" style={{ cursor: 'pointer', gap: 6 }}>
-            <Icon name="money" size={16} />
-            {l.kind === 'plantao' ? `Você paga ${brl(l.price)} · profissional recebe ${brl(l.net)}` : `Turno ${brl(l.price)} · você recebe ${brl(l.net)}`}
-          </summary>
-          <div style={{ marginTop: 10 }}><PriceBox kind={l.kind} price={l.price} feePct={l.fee_pct} perspective="space" /></div>
-        </details>
+        <PriceBox kind={l.kind} price={l.price} feePct={l.fee_pct} perspective="space" />
         {l.status === 'aberta' && (
-          <div className="row">
-            <Link to={`/vagas/${id}/editar`} className="btn btn-sm grow">Editar</Link>
-            <button className="btn-sm btn-danger grow" onClick={cancel}>{confirmCancel ? 'Toque de novo para cancelar' : 'Cancelar vaga'}</button>
-          </div>
+          <>
+            <div className="row">
+              <button className="btn-sm btn-primary grow" onClick={share}><Icon name="share" size={16} /> Enviar no WhatsApp</button>
+              <button className="btn-sm" onClick={copyLink}>Copiar link</button>
+            </div>
+            <div className="row">
+              <Link to={`/vagas/${id}/editar`} className="btn btn-sm grow">Editar</Link>
+              <button className="btn-sm btn-danger grow" onClick={() => setConfirmCancel(true)}>Cancelar {l.kind === 'plantao' ? 'vaga' : 'horário'}</button>
+            </div>
+          </>
+        )}
+        {confirmCancel && (
+          <ReasonModal
+            title={`Cancelar ${l.kind === 'plantao' ? 'esta vaga' : 'este horário'}?`}
+            text="Quem demonstrou interesse ou já tinha combinado com você será avisado na conversa, com o motivo."
+            confirmLabel={`Cancelar ${l.kind === 'plantao' ? 'vaga' : 'horário'}`}
+            options={['Agenda mudou', 'Já cobrimos de outra forma', 'Erro na publicação']}
+            onClose={() => setConfirmCancel(false)}
+            onConfirm={cancel}
+          />
         )}
       </div>
 
       {l.status !== 'aberta' ? (
-        <div className="notice">Esta vaga está {STATUS[l.status].toLowerCase()}. Veja os detalhes em <Link to="/matches">Matches</Link>.</div>
+        <div className="notice">{l.kind === 'plantao' ? 'Esta vaga está' : 'Este horário está'} {STATUS[l.status].toLowerCase()}. Veja os detalhes em <Link to="/matches">{l.kind === 'plantao' ? 'Matches' : 'Reservas'}</Link>.</div>
       ) : (
         <>
           <div className="row between">
             <h2 style={{ margin: 0 }}>{l.kind === 'plantao' ? 'Profissionais compatíveis' : 'Interessados e próximos'} <span className="muted" style={{ fontWeight: 400 }}>{items.length}</span></h2>
             <div className="row" style={{ gap: 6 }}>
-              <button className={'icon-btn' + (view === 'cards' ? ' btn-dark' : '')} style={{ width: 38, height: 38 }} onClick={() => setView('cards')} aria-label="Cartões"><Icon name="cards" size={18} /></button>
-              <button className={'icon-btn' + (view === 'map' ? ' btn-dark' : '')} style={{ width: 38, height: 38 }} onClick={() => setView('map')} aria-label="Mapa"><Icon name="map" size={18} /></button>
+              <button className={'icon-btn' + (view === 'cards' ? ' btn-dark' : '')} onClick={() => setView('cards')} aria-label="Cartões" aria-pressed={view === 'cards'}><Icon name="cards" size={18} /></button>
+              <button className={'icon-btn' + (view === 'map' ? ' btn-dark' : '')} onClick={() => setView('map')} aria-label="Mapa" aria-pressed={view === 'map'}><Icon name="map" size={18} /></button>
             </div>
           </div>
           {items.length === 0 ? (

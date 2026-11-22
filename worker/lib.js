@@ -37,4 +37,25 @@ export const parseJSON = (s, fallback = []) => {
   }
 };
 
-export const today = () => new Date().toISOString().slice(0, 10);
+export const today = () => new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 10); // data em Brasília
+
+// Horário de Brasília (UTC−3, sem horário de verão) como "AAAA-MM-DDTHH:MM".
+export const nowBR = () => new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 16);
+
+// Início e fim de uma vaga como "AAAA-MM-DDTHH:MM"; fim menor ou igual ao início vira o dia seguinte.
+export function span(l) {
+  const start = `${l.date}T${l.start_time}`;
+  let endDate = l.date;
+  if (l.end_time <= l.start_time) {
+    const d = new Date(`${l.date}T12:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + 1);
+    endDate = d.toISOString().slice(0, 10);
+  }
+  return [start, `${endDate}T${l.end_time}`];
+}
+export const hasEnded = (l) => nowBR() >= span(l)[1];
+export const overlaps = (a, b) => { const [s1, e1] = span(a); const [s2, e2] = span(b); return s1 < e2 && s2 < e1; };
+
+const DAY_NAMES = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+export const dayOf = (date) => DAY_NAMES[new Date(`${date}T12:00:00Z`).getUTCDay()];
+export const shiftOf = (time) => { const h = Number(String(time).slice(0, 2)); return h < 6 ? 'Madrugada' : h < 12 ? 'Manhã' : h < 18 ? 'Tarde' : 'Noite'; };

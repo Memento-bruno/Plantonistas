@@ -30,7 +30,7 @@ export function HeroScene() {
       </svg>
       <div className="ring r1" />
       <div className="ring r2" />
-      <div className="me" />
+      <div className="me-dot" />
       <div className="pin p1" style={{ '--c': '#3f8f5f' }}><Icon name="plus" size={13} stroke={2.6} /></div>
       <div className="pin p2" style={{ '--c': '#5a6f9c' }}><Icon name="door" size={12} stroke={2.4} /></div>
       <div className="pin p3" style={{ '--c': '#c84b45' }}><Icon name="bolt" size={12} stroke={2.4} /></div>

@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { api, brl, dateBR } from '../api.js';
 import { useApp } from '../App.jsx';
 import { professionLabel, spaceTypeLabel } from '../shared/catalog.js';
-import { Avatar, Stars, RatingChip, VerifiedChip } from '../components.jsx';
+import { Avatar, Stars, RatingChip, VerifiedChip, ReasonModal } from '../components.jsx';
 import { MATCH_STATUS } from './Matches.jsx';
 import Icon from '../icons.jsx';
 
@@ -14,6 +14,8 @@ export default function MatchDetail() {
   const [error, setError] = useState(null);
   const [text, setText] = useState('');
   const [stars, setStars] = useState(0);
+  const [comment, setComment] = useState('');
+  const [cancelling, setCancelling] = useState(false);
   const chatRef = useRef(null);
   const chatCard = useRef(null);
   const isPro = me.user.role === 'pro';
@@ -43,10 +45,25 @@ export default function MatchDetail() {
       toast(e.message);
     }
   };
-  const rate = async (n) => {
+  const rate = async (n, withComment) => {
     setStars(n);
-    await api(`/matches/${id}/rate`, { method: 'POST', body: { stars: n } });
-    toast('Avaliação enviada. Obrigado!');
+    try {
+      await api(`/matches/${id}/rate`, { method: 'POST', body: { stars: n, comment: withComment ? comment.trim() : undefined } });
+      toast(withComment ? 'Comentário enviado. Obrigado!' : 'Avaliação enviada. Obrigado!');
+      if (withComment) setComment('');
+    } catch (e) {
+      toast(e.message);
+    }
+  };
+  const cancel = async (reason) => {
+    try {
+      const r = await api(`/matches/${id}/cancel`, { method: 'POST', body: { reason } });
+      toast(r.reopened ? (isPro ? 'Cancelado. O espaço foi avisado.' : 'Cancelado. O profissional foi avisado e a vaga foi reaberta.') : 'Cancelado. A outra parte foi avisada.');
+      setCancelling(false);
+      load();
+    } catch (e) {
+      toast(e.message);
+    }
   };
 
   if (error) return <div className="error">{error}</div>;
@@ -56,6 +73,9 @@ export default function MatchDetail() {
   const [label, cls] = MATCH_STATUS[m.status];
   const isPlantao = l.kind === 'plantao';
   const open = m.status !== 'cancelado';
+  const thing = isPlantao ? 'plantão' : 'reserva';
+  const confirmed = m.status === 'confirmado';
+  const endsLabel = new Date(m.ends_at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
   const mapsUrl = m.space.address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${m.space.address}, ${m.space.city_label || ''}`)}` : null;
 
   return (
@@ -104,24 +124,33 @@ export default function MatchDetail() {
             <span>{brl(m.price.net)}</span>
           </div>
         </div>
-        {m.status === 'confirmado' && <p className="small muted row" style={{ gap: 6, alignItems: 'flex-start' }}><Icon name="shield" size={16} /> Valor travado. Na versão final, o pagamento fica retido na plataforma e é liberado via PIX após o plantão.</p>}
+        {m.status === 'confirmado' && <p className="small muted row" style={{ gap: 6, alignItems: 'flex-start' }}><Icon name="shield" size={16} /> Valor travado. Na versão final, o pagamento fica retido na plataforma e é liberado via PIX após o {isPlantao ? 'plantão' : 'uso da sala'}.</p>}
         {m.status === 'match' && !isPro && (
           <button className="btn-dark btn-block btn-lg" onClick={() => act('confirm', isPlantao ? 'Plantão confirmado!' : 'Reserva confirmada!')}>
             <Icon name="check" /> Confirmar {isPlantao ? 'plantão' : 'reserva'}
           </button>
         )}
         {m.status === 'match' && isPro && <div className="notice small">Aguardando o espaço confirmar. Combine os detalhes pelo chat.</div>}
-        {m.status === 'confirmado' && !isPro && <button className="btn-block" onClick={() => act('complete', 'Marcado como concluído.')}>Marcar como concluído</button>}
-        {['confirmado', 'concluido'].includes(m.status) && (
-          <div className="row between">
-            <span className="small">Avalie {isPro ? 'o espaço' : 'o profissional'}</span>
-            <Stars value={stars} onChange={rate} />
+        {confirmed && !m.ended && <div className="notice small">Concluir e avaliar ficam disponíveis depois do fim do {isPlantao ? 'plantão' : 'horário reservado'} ({endsLabel}).</div>}
+        {confirmed && m.ended && !isPro && <button className="btn-block" onClick={() => act('complete', 'Marcado como concluído.')}>Marcar como concluído</button>}
+        {['confirmado', 'concluido'].includes(m.status) && m.ended && (
+          <div className="stack" style={{ gap: 8 }}>
+            <div className="row between">
+              <span className="small">Avalie {isPro ? 'o espaço' : 'o profissional'}</span>
+              <Stars value={stars} onChange={(n) => rate(n)} />
+            </div>
+            {stars > 0 && (
+              <form className="composer" onSubmit={(e) => { e.preventDefault(); if (comment.trim()) rate(stars, true); }}>
+                <input className="grow" value={comment} onChange={(e) => setComment(e.target.value)} maxLength={500} aria-label="Comentário da avaliação" placeholder="Comentário (opcional)" />
+                <button className="btn-sm" disabled={!comment.trim()}>Enviar</button>
+              </form>
+            )}
           </div>
         )}
         <div className="row between">
           {!isPro ? <Link to={`/profissional/${m.pro.id}`} className="small row" style={{ gap: 4 }}><Icon name="file" size={15} /> Ver currículo</Link> : <span />}
           {['match', 'confirmado'].includes(m.status) && (
-            <button className="btn-sm btn-ghost btn-danger" onClick={() => act('cancel', 'Cancelado.')}>Cancelar {m.status === 'confirmado' ? 'plantão' : 'match'}</button>
+            <button className="btn-sm btn-ghost btn-danger" onClick={() => setCancelling(true)}>Cancelar {confirmed ? thing : isPlantao ? 'match' : 'pedido'}</button>
           )}
         </div>
       </div>
@@ -139,11 +168,26 @@ export default function MatchDetail() {
         </div>
         {open && (
           <form className="composer" onSubmit={send}>
-            <input className="grow" value={text} onChange={(e) => setText(e.target.value)} placeholder="Escreva uma mensagem" />
+            <input className="grow" value={text} onChange={(e) => setText(e.target.value)} aria-label="Mensagem" placeholder="Escreva uma mensagem" />
             <button className="btn-primary" aria-label="Enviar"><Icon name="send" size={18} /></button>
           </form>
         )}
       </div>
+
+      {cancelling && (
+        <ReasonModal
+          title={`Cancelar ${confirmed ? `${isPlantao ? 'o' : 'a'} ${thing} confirmad${isPlantao ? 'o' : 'a'}` : isPlantao ? 'o match' : 'o pedido'}?`}
+          text={confirmed
+            ? (isPro
+              ? `${other.name} vai receber o aviso com o motivo${isPlantao ? ' e a vaga volta como urgente para outro profissional' : ' e o horário volta a ficar disponível'}. Cancelamentos em cima da hora prejudicam sua reputação.`
+              : `${other.name} vai receber o aviso com o motivo e ${isPlantao ? 'a vaga é reaberta como urgente' : 'o horário volta a ficar disponível'}.`)
+            : `${other.name} vai receber o aviso com o motivo e a conversa será encerrada.`}
+          confirmLabel={`Cancelar ${confirmed ? thing : isPlantao ? 'match' : 'pedido'}`}
+          options={isPro ? ['Imprevisto pessoal', 'Problema de saúde', 'Conflito de agenda'] : ['Agenda mudou', 'Já cobrimos de outra forma', 'Erro na publicação']}
+          onClose={() => setCancelling(false)}
+          onConfirm={cancel}
+        />
+      )}
     </div>
   );
 }
