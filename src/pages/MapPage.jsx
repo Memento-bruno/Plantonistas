@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { api, brl, dateBR, km } from '../api.js';
 import { useApp } from '../App.jsx';
 import { professionLabel } from '../shared/catalog.js';
-import { MapView, Avatar, RatingChip, VerifiedChip, KindTile } from '../components.jsx';
+import { MapView, Avatar, RatingChip, VerifiedChip, KindTile, Modal, ListingCardContent } from '../components.jsx';
 import Icon from '../icons.jsx';
 
 export default function MapPage() {
@@ -30,6 +30,7 @@ function ProMap() {
   const [items, setItems] = useState(null);
   const [filter, setFilter] = useState('tudo');
   const [selId, setSelId] = useState(null);
+  const [detailId, setDetailId] = useState(null);
 
   useEffect(() => {
     Promise.all([api('/feed?kind=plantao'), api('/feed?kind=sala')])
@@ -41,7 +42,9 @@ function ProMap() {
   const shown = useMemo(() => (items || []).filter((l) => (filter === 'tudo' ? true : filter === 'urgente' ? l.urgent : l.kind === filter)), [items, filter]);
   const sel = shown.find((l) => key(l) === selId) || shown[0];
   const points = useMemo(() => shown.map((l) => ({ id: key(l), lat: l.space.lat, lng: l.space.lng, kind: l.urgent ? 'urgent' : l.kind, label: l.space.name })), [shown]);
-  const onSelect = useCallback((p) => setSelId(p.id), []);
+  const open = useCallback((id) => { setSelId(id); setDetailId(id); }, []);
+  const onSelect = useCallback((p) => open(p.id), [open]);
+  const detail = detailId ? shown.find((l) => key(l) === detailId) : null;
   const listRef = useScrollToSelected(sel ? key(sel) : null);
 
   const drop = (l) => setItems((xs) => xs.filter((x) => key(x) !== key(l)));
@@ -88,9 +91,9 @@ function ProMap() {
               </div>
             )}
             {shown.map((l) => (
-              <div key={key(l)} data-id={key(l)} className={'mapcard' + (sel && key(sel) === key(l) ? ' on' : '')} onClick={() => setSelId(key(l))}>
+              <div key={key(l)} data-id={key(l)} className={'mapcard' + (sel && key(sel) === key(l) ? ' on' : '')} role="button" tabIndex={0} onClick={() => open(key(l))} onKeyDown={(e) => { if (e.key === 'Enter') open(key(l)); }}>
                 <div className="row" style={{ gap: 12, alignItems: 'flex-start' }}>
-                  <KindTile kind={l.kind} urgent={l.urgent} />
+                  {l.space.photos?.[0] ? <img className="thumb" src={l.space.photos[0]} alt="" loading="lazy" /> : <KindTile kind={l.kind} urgent={l.urgent} />}
                   <div className="grow">
                     <div className="tiny ellipsis" style={{ color: l.urgent ? 'var(--danger)' : 'var(--brand)', fontWeight: 600 }}>
                       {l.urgent ? 'Urgente · ' : ''}{l.kind === 'plantao' ? 'Plantão' : 'Sala'} · {dateBR(l.date)} · {l.start_time}–{l.end_time}
@@ -104,6 +107,7 @@ function ProMap() {
                   </div>
                 </div>
                 <div className="row mapcard-actions">
+                  <button className="btn-sm wide-only" onClick={(e) => { e.stopPropagation(); open(key(l)); }}>Detalhes</button>
                   <button className="btn-sm" onClick={(e) => { e.stopPropagation(); decline(l); }}>Recusar</button>
                   <button className={'btn-sm grow ' + (l.urgent ? 'btn-dark' : 'btn-primary')} onClick={(e) => { e.stopPropagation(); accept(l); }}>
                     {l.urgent ? <><Icon name="bolt" size={16} /> Aceitar agora</> : <><Icon name="heart" size={16} /> Tenho interesse</>}
@@ -122,6 +126,20 @@ function ProMap() {
             </div>
           </div>
         </div>
+      )}
+      {detail && (
+        <Modal onClose={() => setDetailId(null)}>
+          <div className="swipe-card" style={{ position: 'relative', maxHeight: '66vh', boxShadow: 'none' }}>
+            <ListingCardContent l={detail} feePct={me.fee_pct} />
+          </div>
+          <div className="row" style={{ marginTop: 12 }}>
+            <button onClick={() => { setDetailId(null); decline(detail); }}>Recusar</button>
+            <button className={'grow ' + (detail.urgent ? 'btn-dark' : 'btn-primary')} onClick={() => { setDetailId(null); accept(detail); }}>
+              {detail.urgent ? <><Icon name="bolt" size={18} /> Aceitar agora</> : <><Icon name="heart" size={18} /> Tenho interesse</>}
+            </button>
+          </div>
+          <button className="btn-ghost" style={{ width: '100%', marginTop: 6 }} onClick={() => setDetailId(null)}>Fechar</button>
+        </Modal>
       )}
     </div>
   );

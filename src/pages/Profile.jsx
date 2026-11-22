@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { api, brl } from '../api.js';
 import { useApp, homeFor } from '../App.jsx';
 import { PROFESSIONS, SPACE_TYPES, STRUCTURE_ITEMS, DAYS, SHIFTS, UFS, councilFor } from '../shared/catalog.js';
-import { MapPicker, ChipSelect, useGeolocation, RatingChip, Avatar, VerifiedChip } from '../components.jsx';
+import { MapPicker, ChipSelect, useGeolocation, RatingChip, Avatar, VerifiedChip, shrinkImage } from '../components.jsx';
 import Icon from '../icons.jsx';
 
 export default function Profile() {
@@ -38,9 +38,33 @@ export default function Profile() {
     if (pos) setF((s) => ({ ...s, ...pos }));
   };
 
+  const photos = me.profile?.photo_items || [];
+  const [uploading, setUploading] = useState(false);
+  const addPhotos = async (e) => {
+    const files = [...e.target.files];
+    e.target.value = '';
+    if (!files.length) return;
+    setUploading(true);
+    setError(null);
+    try {
+      for (const file of files) {
+        const data = await shrinkImage(file);
+        setMe(await api('/me/photos', { method: 'POST', body: { data } }));
+      }
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setUploading(false);
+    }
+  };
+  const removePhoto = async (id) => {
+    try { setMe(await api(`/me/photos/${id}`, { method: 'DELETE' })); } catch (err) { setError(err.message); }
+  };
+
   const save = async (e) => {
     e.preventDefault();
     if (f.lat == null) return setError('Marque sua localização no mapa (ou use o GPS) para aparecer na busca por proximidade.');
+    if (!isPro && photos.length === 0) return setError('Adicione pelo menos uma foto do local de trabalho. Sem fotos não dá para publicar vagas nem salas.');
     setBusy(true);
     setError(null);
     try {
@@ -60,7 +84,7 @@ export default function Profile() {
     <form className="stack" onSubmit={save}>
       <h1 className="display" style={{ marginBottom: 0 }}>Seu <b>perfil</b></h1>
       {!me.profile_complete && (
-        <div className="notice">Bem-vindo(a)! Complete seu perfil e marque sua localização para começar a {isPro ? 'receber vagas próximas' : 'encontrar profissionais próximos'}.</div>
+        <div className="notice">Bem-vindo(a)! Complete seu perfil{isPro ? '' : ', adicione fotos do local'} e marque sua localização para começar a {isPro ? 'receber vagas próximas' : 'encontrar profissionais próximos'}.</div>
       )}
       <div className="card row">
         <Avatar name={f.name} space={!isPro} lg />
@@ -150,6 +174,32 @@ export default function Profile() {
           <div>
             <div className="small muted" style={{ fontWeight: 600, marginBottom: 6 }}>Turnos</div>
             <ChipSelect options={SHIFTS} value={f.available_shifts} onChange={(v) => setF({ ...f, available_shifts: v })} />
+          </div>
+        </div>
+      )}
+
+      {!isPro && (
+        <div className="card stack">
+          <div className="row between">
+            <h3 style={{ margin: 0 }}>Fotos do local de trabalho</h3>
+            <span className={'chip ' + (photos.length ? 'ok' : 'warn')}>{photos.length ? `${photos.length} de 8` : 'Obrigatório'}</span>
+          </div>
+          <p className="small muted" style={{ margin: 0 }}>Mostre a recepção, os consultórios e as salas. É obrigatório ter pelo menos uma foto para publicar; a primeira vira a capa.</p>
+          <div className="photogrid">
+            {photos.map((ph, i) => (
+              <div key={ph.id} className="photo">
+                <img src={ph.url} alt={`Foto ${i + 1}`} />
+                {i === 0 && <span className="chip glass cover">Capa</span>}
+                <button type="button" className="icon-btn del" aria-label={`Remover foto ${i + 1}`} onClick={() => removePhoto(ph.id)}><Icon name="x" size={14} stroke={2.4} /></button>
+              </div>
+            ))}
+            {photos.length < 8 && (
+              <label className={'photo add' + (uploading ? ' busy' : '')}>
+                <input type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={addPhotos} disabled={uploading} />
+                <Icon name="plus" size={22} />
+                <span className="tiny">{uploading ? 'Enviando…' : 'Adicionar foto'}</span>
+              </label>
+            )}
           </div>
         </div>
       )}

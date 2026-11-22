@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import L from 'leaflet';
 import { brl, dateBR, km, initials } from './api.js';
 import { professionLabel, spaceTypeLabel } from './shared/catalog.js';
@@ -243,12 +244,63 @@ export function SwipeCard({ children, onSwipe, disabled }) {
   );
 }
 
+// Galeria horizontal de fotos do local; tocar amplia.
+export function PhotoStrip({ photos }) {
+  const [zoom, setZoom] = useState(null);
+  if (!photos?.length) return null;
+  return (
+    <>
+      <div className="photostrip">
+        {photos.map((src, i) => (
+          <button type="button" key={src} className="photo" onClick={(e) => { e.stopPropagation(); setZoom(i); }} aria-label={`Ampliar foto ${i + 1}`}>
+            <img src={src} alt={`Foto ${i + 1} do local`} loading="lazy" draggable="false" />
+          </button>
+        ))}
+      </div>
+      {zoom !== null && createPortal(
+        <div className="overlay lightbox" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); setZoom(null); }}>
+          <img src={photos[zoom]} alt="Foto do local ampliada" />
+          {photos.length > 1 && (
+            <div className="row lightbox-nav" onClick={(e) => e.stopPropagation()}>
+              <button type="button" className="icon-btn" aria-label="Foto anterior" onClick={() => setZoom((zoom + photos.length - 1) % photos.length)}><Icon name="back" size={18} /></button>
+              <span className="small">{zoom + 1} de {photos.length}</span>
+              <button type="button" className="icon-btn" aria-label="Próxima foto" onClick={() => setZoom((zoom + 1) % photos.length)}><Icon name="chevron" size={18} /></button>
+            </div>
+          )}
+        </div>,
+        document.body,
+      )}
+    </>
+  );
+}
+
+// Reduz a imagem no aparelho antes de enviar (lado maior de 1280 px, JPEG).
+export function shrinkImage(file, max = 1280, quality = 0.8) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, max / Math.max(img.width, img.height));
+      const cv = document.createElement('canvas');
+      cv.width = Math.round(img.width * k);
+      cv.height = Math.round(img.height * k);
+      cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+      URL.revokeObjectURL(url);
+      resolve(cv.toDataURL('image/jpeg', quality));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Não foi possível ler essa imagem.')); };
+    img.src = url;
+  });
+}
+
 export function ListingCardContent({ l, feePct }) {
-  const heroClass = 'hero' + (l.kind === 'sala' ? ' sala' : '') + (l.urgent ? ' urgent' : '');
+  const cover = l.space?.photos?.[0];
+  const heroClass = 'hero' + (l.kind === 'sala' ? ' sala' : '') + (l.urgent ? ' urgent' : '') + (cover ? ' has-photo' : '');
   const youGet = l.kind === 'plantao' ? l.pro_receives : l.price;
   return (
     <>
       <div className={heroClass}>
+        {cover && <img className="hero-photo" src={cover} alt="" draggable="false" />}
         <div className="row wrap" style={{ gap: 6 }}>
           <span className="chip glass">{l.kind === 'plantao' ? 'Plantão' : 'Sala'}</span>
           {l.urgent && <span className="chip glass"><Icon name="bolt" size={13} /> Urgente</span>}
@@ -276,10 +328,24 @@ export function ListingCardContent({ l, feePct }) {
           <div><div className="k">{l.kind === 'plantao' ? 'Especialidade' : 'Duração'}</div><div className="v">{l.kind === 'plantao' ? l.specialty || 'Qualquer' : `${l.start_time}–${l.end_time}`}</div></div>
           <div><div className="k">{l.kind === 'plantao' ? 'Agendados' : 'Espaço'}</div><div className="v">{l.kind === 'plantao' ? (l.patients ? `${l.patients} pac.` : '—') : spaceTypeLabel(l.space?.space_type)}</div></div>
         </div>
+        {l.space?.photos?.length > 0 && (
+          <div>
+            <div className="tiny muted" style={{ marginBottom: 6 }}>Fotos do local</div>
+            <PhotoStrip photos={l.space.photos} />
+          </div>
+        )}
         <PriceBox kind={l.kind} price={l.price} feePct={feePct} perspective="pro" />
         {l.description && <p className="small">{l.description}</p>}
         {l.space?.structure?.length > 0 && (
           <div className="chips">{l.space.structure.map((s) => <span key={s} className="chip gray">{s}</span>)}</div>
+        )}
+        {l.space && (
+          <div className="aboutspace">
+            <div className="k">Sobre {l.kind === 'plantao' ? 'a clínica' : 'o espaço'}</div>
+            <div className="v">{l.space.name}</div>
+            <div className="small muted row" style={{ gap: 5 }}><Icon name="pin" size={14} /> {l.space.city_label || 'Região não informada'} · {km(l.distance_km)} de você</div>
+            {l.space.description && <p className="small" style={{ margin: '6px 0 0' }}>{l.space.description}</p>}
+          </div>
         )}
         <div className="row small muted" style={{ gap: 6 }}>
           <VerifiedChip verified={l.space?.verified} label="Espaço verificado" />

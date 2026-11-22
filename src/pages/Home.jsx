@@ -99,7 +99,7 @@ function ProHome() {
           <div className="v">{matches.length}</div>
           <div className="tiny muted">{pending ? `${pending} aguardando confirmação` : 'no total'}</div>
         </Link>
-        <Link to="/explorar" className="stat">
+        <Link to="/explorar?tipo=plantao" className="stat">
           <div className="l"><Icon name="steth" size={15} /> Plantões no raio</div>
           <div className="v">{plantoes ? plantoes.length : '…'}</div>
           <div className="tiny muted">até {me.profile.radius_km} km</div>
@@ -150,12 +150,12 @@ function ProHome() {
         )}
 
         <div className="section-title"><h2>Sua semana</h2><span className="small muted">dias com vagas no seu raio</span></div>
-        <DateStrip value={null} onChange={(d) => d && navigate(`/explorar?dia=${d}`)} counts={counts} days={10} />
+        <DateStrip value={null} onChange={(d) => d && navigate(`/explorar?tipo=plantao&dia=${d}`)} counts={counts} days={10} />
 
-        <div className="section-title"><h2>Clínicas procurando plantonista</h2><Link to="/explorar" className="small">Ver todas</Link></div>
+        <div className="section-title"><h2>Clínicas procurando plantonista</h2><Link to="/explorar?tipo=plantao" className="small">Ver todas</Link></div>
         {plantoes && plantoes.filter((l) => !l.urgent).length === 0 && <Empty icon="steth" title="Nenhum plantão novo no seu raio"><p className="small">Aumente o raio ou ajuste o mínimo no perfil.</p></Empty>}
         <div className="rows">
-          {(plantoes || []).filter((l) => !l.urgent).slice(0, 4).map((l) => <ListingRow key={l.id} l={l} to="/explorar" />)}
+          {(plantoes || []).filter((l) => !l.urgent).slice(0, 4).map((l) => <ListingRow key={l.id} l={l} to="/explorar?tipo=plantao" />)}
         </div>
       </div>
 

@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { hashPassword, randomHex, distanceKm, parseJSON, today } from './lib.js';
-import { seedDemo, seedRegion, recenterDemo, DEFAULT_CENTER, DEMO_PASSWORD } from './seed.js';
+import { seedDemo, seedRegion, seedPhotos, recenterDemo, DEFAULT_CENTER, DEMO_PASSWORD } from './seed.js';
 import { SCHEMA } from './schema.js';
 import { netFor, PROFESSIONS, SPACE_TYPES } from '../src/shared/catalog.js';
 
@@ -50,9 +50,16 @@ function publicPro(c, p, { withContact = false, distance = null, self = false } 
   };
 }
 
+const MAX_PHOTOS = 8;
+const photoUrl = (p) => (p.data.startsWith('/') ? p.data : `/api/photos/${p.id}`);
+const photosOf = (c, spaceId) => all(c, 'SELECT id, substr(data, 1, 80) AS data FROM space_photos WHERE space_id = ? ORDER BY id', spaceId).map((p) => ({ id: p.id, url: photoUrl(p) }));
+
 function publicSpace(c, s, { withContact = false } = {}) {
   if (!s) return null;
+  const photos = photosOf(c, s.id);
   return {
+    photos: photos.map((p) => p.url),
+    ...(withContact ? { photo_items: photos } : {}),
     id: s.id, name: s.name, verified: !!s.verified, space_type: s.space_type, description: s.description,
     city_label: s.city_label, lat: s.lat, lng: s.lng, structure: parseJSON(s.structure),
     specialties_offered: parseJSON(s.specialties_offered), specialties_sought: parseJSON(s.specialties_sought),
@@ -87,6 +94,7 @@ async function ensureDb(c) {
   if (n === 0) await seedDemo(c.env.db, DEFAULT_CENTER);
   // Dados extras espalhados pela Grande São Paulo (aditivo; não apaga nada).
   await seedRegion(c.env.db);
+  seedPhotos(c.env.db);
   ready = true;
 }
 
@@ -182,7 +190,8 @@ function meOut(c) {
     const s = spaceRow(c, u.id);
     profile = { ...publicSpace(c, s, { withContact: true }) };
   }
-  const complete = u.role === 'admin' || (profile && profile.lat !== null && profile.lat !== undefined);
+  // Espaços só ficam completos com localização e pelo menos uma foto do local de trabalho.
+  const complete = u.role === 'admin' || (profile && profile.lat !== null && profile.lat !== undefined && (u.role !== 'space' || profile.photos.length > 0));
   return { user: u, profile, profile_complete: !!complete, fee_pct: fee(c) };
 }
 
@@ -208,6 +217,31 @@ app.put('/api/me/profile', need(), async (c) => {
   }
   c.set('user', one(c, 'SELECT id, email, role, name, phone, verified, is_demo FROM users WHERE id = ?', u.id));
   return c.json(meOut(c));
+});
+
+// ---------- fotos do espaço ----------
+app.post('/api/me/photos', need('space'), async (c) => {
+  const u = c.get('user');
+  const b = await c.req.json();
+  const data = String(b.data || '');
+  if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(data)) return err(c, 400, 'Envie uma imagem JPG, PNG ou WebP.');
+  if (data.length > 900000) return err(c, 400, 'Foto muito grande. Tente uma imagem menor.');
+  if (one(c, 'SELECT COUNT(*) AS n FROM space_photos WHERE space_id = ?', u.id).n >= MAX_PHOTOS) return err(c, 400, `Limite de ${MAX_PHOTOS} fotos por espaço.`);
+  run(c, 'INSERT INTO space_photos (space_id, data) VALUES (?, ?)', u.id, data);
+  return c.json(meOut(c));
+});
+
+app.delete('/api/me/photos/:id', need('space'), (c) => {
+  run(c, 'DELETE FROM space_photos WHERE id = ? AND space_id = ?', Number(c.req.param('id')), c.get('user').id);
+  return c.json(meOut(c));
+});
+
+app.get('/api/photos/:id', (c) => {
+  const p = one(c, 'SELECT data FROM space_photos WHERE id = ?', Number(c.req.param('id')));
+  const m = p && /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(p.data);
+  if (!m) return err(c, 404, 'Foto não encontrada.');
+  const bin = Uint8Array.from(atob(m[2]), (ch) => ch.charCodeAt(0));
+  return new Response(bin, { headers: { 'Content-Type': m[1], 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' } });
 });
 
 // ---------- feed do profissional ----------
@@ -318,6 +352,7 @@ app.post('/api/listings', need('space'), async (c) => {
   const b = await c.req.json();
   const e = validListing(b);
   if (e) return err(c, 400, e);
+  if (photosOf(c, u.id).length === 0) return err(c, 400, 'Adicione pelo menos uma foto do local de trabalho no seu perfil antes de publicar.');
   const id = run(c,
     `INSERT INTO listings (space_id, kind, title, profession, specialty, date, start_time, end_time, patients, price, urgent, description)
      VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
@@ -587,11 +622,12 @@ app.put('/api/admin/settings', need('admin'), async (c) => {
 
 app.post('/api/admin/reset', need('admin'), async (c) => {
   const center = parseJSON(one(c, "SELECT value FROM settings WHERE key='center'")?.value, DEFAULT_CENTER);
-  for (const t of ['users', 'sessions', 'professionals', 'spaces', 'listings', 'likes', 'matches', 'messages', 'ratings', 'settings']) {
+  for (const t of ['users', 'sessions', 'professionals', 'spaces', 'space_photos', 'listings', 'likes', 'matches', 'messages', 'ratings', 'settings']) {
     c.env.db.ctx.storage.sql.exec(`DELETE FROM ${t}`);
   }
   await seedDemo(c.env.db, center);
   await seedRegion(c.env.db);
+  seedPhotos(c.env.db);
   return c.json({ ok: true });
 });
 

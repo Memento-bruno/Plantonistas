@@ -273,6 +273,7 @@ export async function seedRegion(db) {
   sql.exec(`DELETE FROM likes WHERE pro_id IN ${ids} OR listing_id IN (SELECT id FROM listings WHERE space_id IN ${ids})`);
   sql.exec(`DELETE FROM listings WHERE space_id IN ${ids}`);
   sql.exec(`DELETE FROM professionals WHERE user_id IN ${ids}`);
+  sql.exec(`DELETE FROM space_photos WHERE space_id IN ${ids}`);
   sql.exec(`DELETE FROM spaces WHERE user_id IN ${ids}`);
   sql.exec("DELETE FROM users WHERE email LIKE 'gsp-%'");
   sql.exec("INSERT OR REPLACE INTO settings (key, value) VALUES ('gsp_v', ?)", GSP_VERSION);
@@ -343,4 +344,24 @@ export async function seedRegion(db) {
   });
   // As contas de demonstração principais enxergam a região toda.
   sql.exec("UPDATE professionals SET radius_km = 60 WHERE user_id IN (SELECT id FROM users WHERE email IN ('ana@demo.com','carlos@demo.com'))");
+}
+
+// Ilustrações fictícias (public/demo) para todo espaço de demonstração que ainda não tem fotos.
+const CLINIC_SCENES = ['fachada', 'recepcao', 'consultorio', 'procedimentos', 'espera'];
+const ROOM_SCENES = ['maca', 'consultorio', 'ampla', 'odonto', 'espera', 'recepcao'];
+export function seedPhotos(db) {
+  const sql = db.ctx.storage.sql;
+  const rows = sql.exec(`SELECT u.id, s.space_type,
+      (SELECT COUNT(*) FROM listings l WHERE l.space_id = u.id AND l.kind = 'sala') AS salas,
+      (SELECT COUNT(*) FROM listings l WHERE l.space_id = u.id AND l.kind = 'plantao') AS plantoes
+    FROM users u JOIN spaces s ON s.user_id = u.id
+    WHERE u.is_demo = 1 AND NOT EXISTS (SELECT 1 FROM space_photos p WHERE p.space_id = u.id)`).toArray();
+  for (const row of rows) {
+    const scenes = row.salas > row.plantoes ? ROOM_SCENES : CLINIC_SCENES;
+    const pal = (row.id % 3) + 1;
+    for (let i = 0; i < 3; i++) {
+      const scene = i === 0 ? scenes[0] : scenes[1 + ((row.id + i * 2) % (scenes.length - 1))];
+      sql.exec('INSERT INTO space_photos (space_id, data) VALUES (?, ?)', row.id, `/demo/${scene}-${pal}.svg`);
+    }
+  }
 }

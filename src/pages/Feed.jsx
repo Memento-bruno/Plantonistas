@@ -1,18 +1,25 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { api, brl } from '../api.js';
+import { api, brl, dateBR } from '../api.js';
 import { useApp } from '../App.jsx';
 import { SwipeCard, ListingCardContent, Modal, DateStrip, Empty } from '../components.jsx';
 import { ListingRow } from './Home.jsx';
 import Icon from '../icons.jsx';
 
+const KINDS = [
+  ['plantao', 'steth', 'Plantão', 'Clínicas procurando quem cubra um turno.'],
+  ['sala', 'door', 'Sala', 'Consultórios equipados para alugar por turno.'],
+];
+const SORT_LABELS = [['perto', 'Mais perto'], ['valor', 'Maior valor'], ['cedo', 'Mais cedo']];
+
 export default function Feed() {
   const { me, toast } = useApp();
   const navigate = useNavigate();
-  const [params, setParams] = useSearchParams();
-  const kind = params.get('tipo') === 'sala' ? 'sala' : 'plantao';
-  const [data, setData] = useState(null);
+  const [params] = useSearchParams();
+  const [kind, setKind] = useState(['plantao', 'sala'].includes(params.get('tipo')) ? params.get('tipo') : null);
+  const [feeds, setFeeds] = useState(null); // { plantao, sala }
   const [showAll, setShowAll] = useState(false);
+  const [started, setStarted] = useState(false);
   const [view, setView] = useState('cards');
   const [day, setDay] = useState(params.get('dia'));
   const [sort, setSort] = useState('perto');
@@ -24,13 +31,24 @@ export default function Feed() {
 
   const load = () => {
     setError(null);
-    setData(null);
-    api(`/feed?kind=${kind}${showAll ? '&showAll=1' : ''}`).then(setData).catch((e) => setError(e.message));
+    Promise.all([api(`/feed?kind=plantao${showAll ? '&showAll=1' : ''}`), api('/feed?kind=sala')])
+      .then(([plantao, sala]) => setFeeds({ plantao, sala }))
+      .catch((e) => setError(e.message));
   };
-  useEffect(load, [kind, showAll]);
+  useEffect(load, [showAll]);
 
+  // No modo tela cheia a página de trás não rola.
+  useEffect(() => {
+    if (!started) return undefined;
+    document.body.classList.add('noscroll');
+    return () => document.body.classList.remove('noscroll');
+  }, [started]);
+
+  const data = kind && feeds ? feeds[kind] : null;
+  const setData = (fn) => setFeeds((fs) => ({ ...fs, [kind]: fn(fs[kind]) }));
   const feePct = me.fee_pct;
   const counts = useMemo(() => (data?.items || []).reduce((m, l) => ({ ...m, [l.date]: (m[l.date] || 0) + 1 }), {}), [data]);
+  const noun = (n) => (kind === 'sala' ? (n === 1 ? 'sala' : 'salas') : n === 1 ? 'plantão' : 'plantões');
   const SORTS = {
     perto: null, // ordem do servidor: urgentes, interessadas em você, mais perto
     valor: (a, b) => b.price - a.price,
@@ -64,49 +82,15 @@ export default function Feed() {
     }
   };
 
-  return (
-    <div className="stack">
-      <h1 style={{ margin: 0 }}>Explorar</h1>
-      <div className="seg">
-        <button className={kind === 'plantao' ? 'on' : ''} onClick={() => { setParams({}); setDay(null); }}><Icon name="steth" size={16} /> Plantões</button>
-        <button className={kind === 'sala' ? 'on' : ''} onClick={() => { setParams({ tipo: 'sala' }); setDay(null); }}><Icon name="door" size={16} /> Salas</button>
-      </div>
-      <DateStrip value={day} onChange={setDay} counts={counts} allowAll days={14} />
-
-      <div className="pills">
-        {[['perto', 'Mais perto'], ['valor', 'Maior valor'], ['cedo', 'Mais cedo']].map(([id, label]) => (
-          <button key={id} className={'pill' + (sort === id ? ' on' : '')} onClick={() => setSort(id)}>{label}</button>
-        ))}
-      </div>
-
-      <div className="row between">
-        <div className="small muted">
-          {items.length} {kind === 'plantao' ? 'plantão(ões)' : 'sala(s)'} até {data?.radius_km ?? me.profile.radius_km} km
-          {kind === 'plantao' && data ? ` · mín. ${brl(data.min_rate)}` : ''}
-        </div>
-        <div className="row" style={{ gap: 6 }}>
-          <button className={'icon-btn' + (view === 'cards' ? ' btn-dark' : '')} style={{ width: 38, height: 38 }} onClick={() => setView('cards')} aria-label="Cartões"><Icon name="cards" size={18} /></button>
-          <button className={'icon-btn' + (view === 'list' ? ' btn-dark' : '')} style={{ width: 38, height: 38 }} onClick={() => setView('list')} aria-label="Lista"><Icon name="list" size={18} /></button>
-        </div>
-      </div>
-
-      {kind === 'plantao' && data && (data.hidden_below_min > 0 || showAll) && (
-        <label className="row small" style={{ cursor: 'pointer' }}>
-          <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} />
-          Mostrar também vagas abaixo do meu mínimo{!showAll ? ` (${data.hidden_below_min})` : ''} para mandar contraproposta
-        </label>
-      )}
-
-      {error && <div className="error">{error}</div>}
-      {!data && !error && <div className="empty">Carregando…</div>}
-
-      {data && items.length === 0 && (
-        <Empty icon={kind === 'plantao' ? 'steth' : 'door'} title={day ? 'Nada nesse dia' : `Nenhuma ${kind === 'plantao' ? 'vaga de plantão' : 'sala'} nova no seu raio`}>
-          <p className="small">{day ? 'Escolha outra data.' : 'Aumente o raio ou ajuste o valor mínimo no seu perfil.'}</p>
+  const deck = data && (
+    <>
+      {items.length === 0 && (
+        <Empty icon={kind === 'plantao' ? 'steth' : 'door'} title="Você viu tudo por aqui">
+          <p className="small">Não há mais {noun(2)} {day ? `em ${dateBR(day)}` : 'no seu raio'}. Mude a data ou o tipo para continuar.</p>
+          <button className="btn-dark" onClick={() => setStarted(false)}>Mudar filtros</button>
         </Empty>
       )}
-
-      {data && items.length > 0 && view === 'cards' && (
+      {items.length > 0 && view === 'cards' && (
         <>
           <div className="deck">
             {items[1] && <div className="swipe-card behind"><ListingCardContent l={items[1]} feePct={feePct} /></div>}
@@ -114,6 +98,9 @@ export default function Feed() {
               <ListingCardContent l={top} feePct={feePct} />
             </SwipeCard>
           </div>
+          {top.urgent && kind === 'plantao' && (
+            <button className="btn-dark btn-block" onClick={() => acceptUrgent(top)}><Icon name="bolt" /> Aceitar agora (o primeiro leva)</button>
+          )}
           <div className="actions">
             <button className="round nope" title="Passar" aria-label="Passar" onClick={() => swipe(top, 'pass')}><Icon name="x" size={26} stroke={2.2} /></button>
             {kind === 'plantao' && (
@@ -123,16 +110,85 @@ export default function Feed() {
             )}
             <button className="round like" title="Tenho interesse" aria-label="Tenho interesse" onClick={() => swipe(top, 'like')}><Icon name="heart" size={30} style={{ fill: '#fff' }} /></button>
           </div>
-          {top.urgent && kind === 'plantao' && (
-            <button className="btn-dark btn-block btn-lg" onClick={() => acceptUrgent(top)}><Icon name="bolt" /> Aceitar agora (o primeiro leva)</button>
+        </>
+      )}
+      {items.length > 0 && view === 'list' && (
+        <div className="rows swipe-list">
+          {items.map((l) => <ListingRow key={l.id} l={l} onClick={() => setDetail(l)} />)}
+        </div>
+      )}
+    </>
+  );
+
+  return (
+    <div className="stack">
+      <div>
+        <h1 style={{ margin: 0 }}>O que você procura?</h1>
+        <p className="muted" style={{ margin: '4px 0 0' }}>Escolha o tipo e a data. Depois é só passar os cartões.</p>
+      </div>
+
+      <div className="choices">
+        {KINDS.map(([id, icon, label, text]) => (
+          <button key={id} type="button" className={'choice' + (kind === id ? ' on' : '')} aria-pressed={kind === id} onClick={() => { setKind(id); setDay(null); }}>
+            <span className={'tile' + (id === 'sala' ? ' sala' : '')}><Icon name={icon} size={22} /></span>
+            <span className="grow">
+              <span className="title">{label}</span>
+              <span className="small muted">{text}</span>
+            </span>
+            <span className="chip gray">{feeds ? feeds[id].items.length : '…'}</span>
+          </button>
+        ))}
+      </div>
+
+      {error && <div className="error">{error}</div>}
+
+      {kind && (
+        <>
+          <div className="section-title"><h2>Para quando?</h2></div>
+          <DateStrip value={day} onChange={setDay} counts={counts} allowAll days={14} />
+
+          <div className="section-title"><h2>Ordenar por</h2></div>
+          <div className="pills">
+            {SORT_LABELS.map(([id, label]) => (
+              <button key={id} type="button" className={'pill' + (sort === id ? ' on' : '')} onClick={() => setSort(id)}>{label}</button>
+            ))}
+          </div>
+
+          {kind === 'plantao' && data && (data.hidden_below_min > 0 || showAll) && (
+            <label className="row small" style={{ cursor: 'pointer' }}>
+              <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} />
+              Incluir vagas abaixo do meu mínimo{!showAll ? ` (${data.hidden_below_min})` : ''} para mandar contraproposta
+            </label>
           )}
-          <p className="center small muted">Arraste para a direita se tiver interesse, para a esquerda para passar.</p>
         </>
       )}
 
-      {data && items.length > 0 && view === 'list' && (
-        <div className="rows">
-          {items.map((l) => <ListingRow key={l.id} l={l} onClick={() => setDetail(l)} />)}
+      <div className="start-bar">
+        <button className="btn-primary btn-block btn-lg" disabled={!kind || !data || items.length === 0} onClick={() => { setView('cards'); setStarted(true); }}>
+          {!kind ? 'Escolha plantão ou sala' : !data ? 'Carregando…' : items.length === 0 ? `Nenhum resultado ${day ? 'nesse dia' : 'no seu raio'}` : <>Ver {items.length} {noun(items.length)} <Icon name="chevron" size={18} /></>}
+        </button>
+        {kind && data && (
+          <p className="center tiny muted" style={{ margin: '8px 0 0' }}>
+            Até {data.radius_km ?? me.profile.radius_km} km de você{kind === 'plantao' ? ` · a partir de ${brl(data.min_rate)}` : ''}
+          </p>
+        )}
+      </div>
+
+      {started && data && (
+        <div className="swipe-full">
+          <div className="swipe-full-in">
+            <div className="swipe-head">
+              <button className="btn-sm" onClick={() => setStarted(false)}><Icon name="back" size={16} /> Filtros</button>
+              <div className="center grow">
+                <div className="title">{kind === 'plantao' ? 'Plantões' : 'Salas'} · {day ? dateBR(day) : 'qualquer data'}</div>
+                <div className="tiny muted">{items.length} {items.length === 1 ? 'restante' : 'restantes'}</div>
+              </div>
+              <button className="icon-btn" style={{ width: 38, height: 38 }} onClick={() => setView(view === 'cards' ? 'list' : 'cards')} aria-label={view === 'cards' ? 'Ver em lista' : 'Ver em cartões'}>
+                <Icon name={view === 'cards' ? 'list' : 'cards'} size={18} />
+              </button>
+            </div>
+            {deck}
+          </div>
         </div>
       )}
 
