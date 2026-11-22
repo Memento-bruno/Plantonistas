@@ -2,9 +2,33 @@ import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import { brl, dateBR, km, initials } from './api.js';
 import { professionLabel, spaceTypeLabel } from './shared/catalog.js';
+import Icon from './icons.jsx';
 
-const TILE = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
-const ATTR = '&copy; OpenStreetMap';
+const TILE = 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
+const ATTR = '&copy; OpenStreetMap &copy; CARTO';
+
+const pinIcon = (color, glyph, selected) =>
+  L.divIcon({
+    className: '',
+    iconSize: [selected ? 44 : 36, selected ? 44 : 36],
+    iconAnchor: [selected ? 22 : 18, selected ? 44 : 36],
+    html: `<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;">
+      <div style="width:100%;height:100%;border-radius:50% 50% 50% 6px;transform:rotate(-45deg);background:${color};box-shadow:0 6px 14px rgba(0,0,0,.25);border:2.5px solid #fff;display:flex;align-items:center;justify-content:center;">
+        <div style="transform:rotate(45deg);color:#fff;display:flex">${glyph}</div></div></div>`,
+  });
+const meIcon = L.divIcon({
+  className: '',
+  iconSize: [22, 22],
+  iconAnchor: [11, 11],
+  html: '<div style="width:22px;height:22px;border-radius:50%;background:#2f6fd6;border:3px solid #fff;box-shadow:0 0 0 6px rgba(47,111,214,.2)"></div>',
+});
+export const GLYPH = {
+  plantao: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  sala: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4h14v17M3 21h18M15 12h.01"/></svg>',
+  urgent: '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>',
+  pro: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>',
+};
+export const PIN_COLOR = { plantao: '#3f8f5f', sala: '#5a6f9c', urgent: '#c84b45', pro: '#3f8f5f', proFar: '#8aa596' };
 
 // Mapa para escolher a localização (clique no mapa ou use o GPS).
 export function MapPicker({ lat, lng, radiusKm, onChange }) {
@@ -15,7 +39,7 @@ export function MapPicker({ lat, lng, radiusKm, onChange }) {
 
   useEffect(() => {
     const center = lat != null ? [lat, lng] : [-15.78, -47.93];
-    map.current = L.map(el.current, { attributionControl: true }).setView(center, lat != null ? 12 : 4);
+    map.current = L.map(el.current, { zoomControl: false }).setView(center, lat != null ? 12 : 4);
     L.tileLayer(TILE, { attribution: ATTR, maxZoom: 19 }).addTo(map.current);
     map.current.on('click', (e) => onChange(e.latlng.lat, e.latlng.lng));
     return () => map.current.remove();
@@ -23,13 +47,11 @@ export function MapPicker({ lat, lng, radiusKm, onChange }) {
   }, []);
 
   useEffect(() => {
-    if (!map.current) return;
-    if (lat == null) return;
-    if (!marker.current) {
-      marker.current = L.circleMarker([lat, lng], { radius: 9, color: '#fff', weight: 3, fillColor: '#0f766e', fillOpacity: 1 }).addTo(map.current);
-    } else marker.current.setLatLng([lat, lng]);
+    if (!map.current || lat == null) return;
+    if (!marker.current) marker.current = L.marker([lat, lng], { icon: meIcon }).addTo(map.current);
+    else marker.current.setLatLng([lat, lng]);
     if (radiusKm) {
-      if (!circle.current) circle.current = L.circle([lat, lng], { radius: radiusKm * 1000, color: '#0f766e', weight: 1, fillOpacity: 0.08 }).addTo(map.current);
+      if (!circle.current) circle.current = L.circle([lat, lng], { radius: radiusKm * 1000, color: '#3f8f5f', weight: 1, fillOpacity: 0.08 }).addTo(map.current);
       else circle.current.setLatLng([lat, lng]).setRadius(radiusKm * 1000);
       map.current.fitBounds(circle.current.getBounds(), { maxZoom: 14, animate: false });
     } else map.current.setView([lat, lng], Math.max(map.current.getZoom(), 13), { animate: false });
@@ -38,29 +60,48 @@ export function MapPicker({ lat, lng, radiusKm, onChange }) {
   return <div ref={el} className="map" />;
 }
 
-// Mapa com pontos (vagas ou profissionais).
-export function MapView({ center, radiusKm, points, onSelect, tall }) {
+// Mapa com pinos. points: [{id, lat, lng, kind, label}]
+export function MapView({ center, radiusKm, points, selectedId, onSelect, className = 'map' }) {
   const el = useRef(null);
+  const map = useRef(null);
+  const layer = useRef(null);
   useEffect(() => {
-    const m = L.map(el.current).setView([center.lat, center.lng], 12);
+    const m = L.map(el.current, { zoomControl: false }).setView([center.lat, center.lng], 12);
     L.tileLayer(TILE, { attribution: ATTR, maxZoom: 19 }).addTo(m);
-    L.circleMarker([center.lat, center.lng], { radius: 8, color: '#fff', weight: 3, fillColor: '#2563eb', fillOpacity: 1 }).addTo(m).bindTooltip('Você');
-    let bounds = null;
+    L.marker([center.lat, center.lng], { icon: meIcon, zIndexOffset: 1000 }).addTo(m).bindTooltip('Você');
     if (radiusKm) {
-      const c = L.circle([center.lat, center.lng], { radius: radiusKm * 1000, color: '#2563eb', weight: 1, fillOpacity: 0.05 }).addTo(m);
-      bounds = c.getBounds();
+      const c = L.circle([center.lat, center.lng], { radius: radiusKm * 1000, color: '#3f8f5f', weight: 1, dashArray: '4 6', fillOpacity: 0.04 }).addTo(m);
+      m.fitBounds(c.getBounds(), { maxZoom: 14, animate: false });
     }
-    points.forEach((p) => {
-      if (p.lat == null) return;
-      const mk = L.circleMarker([p.lat, p.lng], { radius: 9, color: '#fff', weight: 2, fillColor: p.color || '#0f766e', fillOpacity: 1 }).addTo(m);
-      mk.bindTooltip(p.label);
-      if (onSelect) mk.on('click', () => onSelect(p));
-    });
-    if (bounds) m.fitBounds(bounds, { maxZoom: 14, animate: false });
+    layer.current = L.layerGroup().addTo(m);
+    map.current = m;
     return () => m.remove();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [center.lat, center.lng, radiusKm, points.length]);
-  return <div ref={el} className={'map' + (tall ? ' tall' : '')} />;
+  }, [center.lat, center.lng, radiusKm]);
+
+  useEffect(() => {
+    if (!layer.current) return;
+    layer.current.clearLayers();
+    points.forEach((p) => {
+      if (p.lat == null) return;
+      const sel = p.id === selectedId;
+      if (p.area) {
+        // Profissionais: só a região aproximada, nunca o ponto exato.
+        const color = PIN_COLOR[p.kind] || '#3f8f5f';
+        const ci = L.circle([p.lat, p.lng], { radius: (p.radiusKm || 2.5) * 1000, color, weight: sel ? 2.5 : 1, fillColor: color, fillOpacity: sel ? 0.32 : 0.14 });
+        if (p.label) ci.bindTooltip(p.label, { direction: 'top' });
+        if (onSelect) ci.on('click', () => onSelect(p));
+        ci.addTo(layer.current);
+        return;
+      }
+      const mk = L.marker([p.lat, p.lng], { icon: pinIcon(PIN_COLOR[p.kind] || '#3f8f5f', GLYPH[p.kind] || GLYPH.plantao, sel), zIndexOffset: sel ? 500 : 0 });
+      if (p.label) mk.bindTooltip(p.label, { direction: 'top', offset: [0, -30] });
+      if (onSelect) mk.on('click', () => onSelect(p));
+      mk.addTo(layer.current);
+    });
+  }, [points, selectedId, onSelect]);
+
+  return <div ref={el} className={className} />;
 }
 
 export function PriceBox({ kind, price, feePct, perspective, counter }) {
@@ -80,23 +121,32 @@ export function PriceBox({ kind, price, feePct, perspective, counter }) {
       <div className="line"><span>{perspective === 'space' ? 'Você paga' : 'Clínica paga'}</span><span>{brl(price)}</span></div>
       <div className="line muted"><span>Taxa da plataforma ({feePct}%)</span><span>− {brl(fee)}</span></div>
       <div className="line total"><span>{perspective === 'space' ? 'Profissional recebe' : 'Você recebe'}</span><span>{brl(net)}</span></div>
-      {counter ? <div className="line" style={{ color: '#92400e' }}><span>Contraproposta do profissional</span><span>{brl(counter)}</span></div> : null}
+      {counter ? <div className="line" style={{ color: '#8a5a00' }}><span>Contraproposta do profissional</span><span>{brl(counter)}</span></div> : null}
     </div>
   );
 }
 
-export function Stars({ value, onChange, size }) {
+export function Stars({ value, onChange }) {
   return (
-    <span className="stars" style={size ? { fontSize: size } : null}>
+    <span className="stars">
       {[1, 2, 3, 4, 5].map((n) => (
-        <button key={n} type="button" className={n <= (value || 0) ? 'on' : ''} onClick={onChange ? () => onChange(n) : undefined} disabled={!onChange}>★</button>
+        <button key={n} type="button" className={n <= (value || 0) ? 'on' : ''} onClick={onChange ? () => onChange(n) : undefined} disabled={!onChange} aria-label={`${n} estrelas`}>
+          <Icon name="star" size={26} stroke={1.5} style={{ fill: n <= (value || 0) ? 'currentColor' : 'none' }} />
+        </button>
       ))}
     </span>
   );
 }
 
 export const RatingChip = ({ rating }) =>
-  rating?.count ? <span className="chip gray">★ {rating.avg.toLocaleString('pt-BR')} ({rating.count})</span> : <span className="chip gray">Novo</span>;
+  rating?.count ? (
+    <span className="chip gray"><Icon name="star" size={13} style={{ fill: 'var(--accent)', color: 'var(--accent)' }} /> {rating.avg.toLocaleString('pt-BR')} ({rating.count})</span>
+  ) : (
+    <span className="chip gray">Novo</span>
+  );
+
+export const VerifiedChip = ({ verified, label = 'Verificado' }) =>
+  verified ? <span className="chip ok"><Icon name="shield" size={13} /> {label}</span> : <span className="chip warn"><Icon name="clock" size={13} /> Em análise</span>;
 
 export function ChipSelect({ options, value, onChange, multi = true }) {
   const set = new Set(multi ? value || [] : [value]);
@@ -126,6 +176,34 @@ export function ChipSelect({ options, value, onChange, multi = true }) {
   );
 }
 
+// Tira de datas (próximos N dias). value = 'AAAA-MM-DD' ou null (todas).
+export function DateStrip({ value, onChange, days = 14, counts, allowAll }) {
+  const list = [];
+  const base = new Date();
+  for (let i = 0; i < days; i++) {
+    const d = new Date(base);
+    d.setDate(base.getDate() + i);
+    const iso = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    list.push({ iso, w: i === 0 ? 'Hoje' : d.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', ''), d: d.getDate() });
+  }
+  return (
+    <div className="datestrip">
+      {allowAll && (
+        <button type="button" className={'dateitem' + (!value ? ' on' : '')} onClick={() => onChange(null)}>
+          <span className="w">Todas</span><span className="d"><Icon name="calendar" size={18} /></span><span className="dot none" />
+        </button>
+      )}
+      {list.map((x) => (
+        <button type="button" key={x.iso} className={'dateitem' + (value === x.iso ? ' on' : '')} onClick={() => onChange(x.iso)}>
+          <span className="w">{x.w}</span>
+          <span className="d">{x.d}</span>
+          <span className={'dot' + (counts && counts[x.iso] ? '' : ' none')} />
+        </button>
+      ))}
+    </div>
+  );
+}
+
 // Cartão arrastável estilo Tinder. Direita = interesse, esquerda = passar.
 export function SwipeCard({ children, onSwipe, disabled }) {
   const ref = useRef(null);
@@ -137,7 +215,6 @@ export function SwipeCard({ children, onSwipe, disabled }) {
     setLeaving(dir);
     setTimeout(() => onSwipe(dir), 220);
   };
-
   const down = (e) => {
     if (disabled || e.target.closest('button, a, input, textarea')) return;
     start.current = e.clientX;
@@ -156,50 +233,58 @@ export function SwipeCard({ children, onSwipe, disabled }) {
   };
 
   const x = leaving === 'like' ? 600 : leaving === 'pass' ? -600 : dx;
-  const style = {
-    transform: `translateX(${x}px) rotate(${x / 18}deg)`,
-    transition: start.current === null ? 'transform 0.22s ease-out' : 'none',
-  };
+  const style = { transform: `translateX(${x}px) rotate(${x / 18}deg)`, transition: start.current === null ? 'transform 0.22s ease-out' : 'none' };
   return (
     <div ref={ref} className="swipe-card" style={style} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
       <div className="stamp like" style={{ opacity: Math.max(0, Math.min(1, x / 110)) }}>Interesse</div>
       <div className="stamp nope" style={{ opacity: Math.max(0, Math.min(1, -x / 110)) }}>Passar</div>
-      {typeof children === 'function' ? children(fling) : children}
+      {children}
     </div>
   );
 }
 
 export function ListingCardContent({ l, feePct }) {
   const heroClass = 'hero' + (l.kind === 'sala' ? ' sala' : '') + (l.urgent ? ' urgent' : '');
+  const youGet = l.kind === 'plantao' ? l.pro_receives : l.price;
   return (
     <>
       <div className={heroClass}>
-        <div className="row wrap" style={{ gap: 6, marginBottom: 8 }}>
-          {l.urgent && <span className="chip urgent">⚡ Urgente</span>}
-          {l.space_interested && <span className="chip ok">💚 Interessada em você</span>}
-          {l.below_min && <span className="chip warn">Abaixo do seu mínimo</span>}
+        <div className="row wrap" style={{ gap: 6 }}>
+          <span className="chip glass">{l.kind === 'plantao' ? 'Plantão' : 'Sala'}</span>
+          {l.urgent && <span className="chip glass"><Icon name="bolt" size={13} /> Urgente</span>}
+          {l.space_interested && <span className="chip glass"><Icon name="heart" size={13} /> Interessada em você</span>}
+          {l.below_min && <span className="chip glass">Abaixo do seu mínimo</span>}
         </div>
-        <h2 style={{ color: '#fff' }}>{l.title}</h2>
-        <div style={{ opacity: 0.95 }}>{l.space?.name} · {spaceTypeLabel(l.space?.space_type)}</div>
-        <div style={{ opacity: 0.9, fontSize: '0.9rem' }}>📍 {km(l.distance_km)} de você</div>
+        <h2>{l.title}</h2>
+        <div className="sub">{l.space?.name} · {spaceTypeLabel(l.space?.space_type)}</div>
+        <div className="meta">
+          <span><Icon name="pin" size={15} /> {km(l.distance_km)}</span>
+          <span><Icon name="calendar" size={15} /> {dateBR(l.date)}</span>
+          <span><Icon name="clock" size={15} /> {l.start_time}–{l.end_time}</span>
+        </div>
       </div>
       <div className="body stack">
-        <dl className="kv">
-          <dt>Quando</dt><dd>{dateBR(l.date)} · {l.start_time}–{l.end_time}</dd>
-          <dt>Profissão</dt><dd>{professionLabel(l.profession)}</dd>
-          {l.specialty && <><dt>Especialidade</dt><dd>{l.specialty}</dd></>}
-          {l.patients ? <><dt>Agendados</dt><dd>{l.patients} pacientes</dd></> : null}
-        </dl>
-        <PriceBox kind={l.kind} price={l.price} feePct={feePct} perspective="pro" />
-        {l.description && <p>{l.description}</p>}
-        {l.space?.structure?.length > 0 && (
+        <div className="row between">
           <div>
-            <div className="small muted">Estrutura</div>
-            <div className="chips">{l.space.structure.map((s) => <span key={s} className="chip gray">{s}</span>)}</div>
+            <div className="tiny muted">{l.kind === 'plantao' ? 'Você recebe' : 'Você paga'}</div>
+            <div className="bigprice">{brl(youGet)}</div>
           </div>
+          <div className="row" style={{ gap: 6 }}><RatingChip rating={l.space?.rating} /></div>
+        </div>
+        <div className="statgrid">
+          <div><div className="k">Profissão</div><div className="v">{professionLabel(l.profession)}</div></div>
+          <div><div className="k">{l.kind === 'plantao' ? 'Especialidade' : 'Duração'}</div><div className="v">{l.kind === 'plantao' ? l.specialty || 'Qualquer' : `${l.start_time}–${l.end_time}`}</div></div>
+          <div><div className="k">{l.kind === 'plantao' ? 'Agendados' : 'Espaço'}</div><div className="v">{l.kind === 'plantao' ? (l.patients ? `${l.patients} pac.` : '—') : spaceTypeLabel(l.space?.space_type)}</div></div>
+        </div>
+        <PriceBox kind={l.kind} price={l.price} feePct={feePct} perspective="pro" />
+        {l.description && <p className="small">{l.description}</p>}
+        {l.space?.structure?.length > 0 && (
+          <div className="chips">{l.space.structure.map((s) => <span key={s} className="chip gray">{s}</span>)}</div>
         )}
-        <div className="row small muted"><RatingChip rating={l.space?.rating} /> {l.space?.verified ? '✔ Espaço verificado' : 'Verificação pendente'}</div>
-        <p className="small muted">Endereço exato e contato liberados após o match.</p>
+        <div className="row small muted" style={{ gap: 6 }}>
+          <VerifiedChip verified={l.space?.verified} label="Espaço verificado" />
+          <span>Endereço e contato liberados após o match.</span>
+        </div>
       </div>
     </>
   );
@@ -209,32 +294,37 @@ export function ProCardContent({ p, listing, feePct }) {
   return (
     <>
       <div className="hero">
-        <div className="row wrap" style={{ gap: 6, marginBottom: 8 }}>
-          {p.pro_interested && <span className="chip ok">💚 Curtiu sua vaga</span>}
-          {p.counter_offer ? <span className="chip warn">Contraproposta {brl(p.counter_offer)}</span> : null}
-          {p.verified ? <span className="chip ok">✔ Registro verificado</span> : <span className="chip warn">Registro em análise</span>}
+        <div className="row wrap" style={{ gap: 6 }}>
+          {p.pro_interested && <span className="chip glass"><Icon name="heart" size={13} /> Curtiu sua vaga</span>}
+          {p.counter_offer ? <span className="chip glass">Contraproposta {brl(p.counter_offer)}</span> : null}
+          {p.verified ? <span className="chip glass"><Icon name="shield" size={13} /> Registro verificado</span> : <span className="chip glass">Registro em análise</span>}
         </div>
-        <div className="row">
-          <div className="avatar" style={{ background: '#ffffff33' }}>{initials(p.name)}</div>
-          <div>
-            <h2 style={{ color: '#fff', margin: 0 }}>{p.name}</h2>
-            <div>{professionLabel(p.profession)} · {p.council} {p.reg_number}/{p.reg_uf}</div>
-            <div style={{ fontSize: '0.9rem', opacity: 0.9 }}>📍 {km(p.distance_km)} do seu espaço</div>
+        <div className="row" style={{ marginTop: 12, gap: 12 }}>
+          <div className="avatar lg" style={{ background: 'rgba(255,255,255,.22)' }}>{initials(p.name)}</div>
+          <div className="grow">
+            <h2 style={{ margin: 0 }}>{p.name}</h2>
+            <div className="sub">{professionLabel(p.profession)} · {p.council} {p.reg_number}/{p.reg_uf}</div>
           </div>
+        </div>
+        <div className="meta">
+          <span><Icon name="pin" size={15} /> ≈ {km(p.distance_km)} do seu espaço</span>
         </div>
       </div>
       <div className="body stack">
         <div className="chips">{p.specialties.map((s) => <span key={s} className="chip">{s}</span>)}</div>
-        {p.bio && <p>{p.bio}</p>}
+        {p.bio && <p className="small">{p.bio}</p>}
+        <div className="statgrid">
+          <div><div className="k">Mínimo</div><div className="v">{brl(p.min_rate)}</div></div>
+          <div><div className="k">Raio</div><div className="v">{p.radius_km} km</div></div>
+          <div><div className="k">Avaliação</div><div className="v">{p.rating?.count ? p.rating.avg.toLocaleString('pt-BR') : 'Novo'}</div></div>
+        </div>
         <dl className="kv">
           {p.education && <><dt>Formação</dt><dd>{p.education}</dd></>}
           {p.experience && <><dt>Experiência</dt><dd>{p.experience}</dd></>}
           {p.procedures && <><dt>Procedimentos</dt><dd>{p.procedures}</dd></>}
-          {listing?.kind === 'plantao' && <><dt>Mínimo desejado</dt><dd>{brl(p.min_rate)}</dd></>}
           <dt>Disponível</dt><dd>{p.available_days.join(', ') || '—'} · {p.available_shifts.join(', ') || '—'}</dd>
         </dl>
         {listing?.kind === 'plantao' && <PriceBox kind="plantao" price={listing.price} feePct={feePct} perspective="space" counter={p.counter_offer} />}
-        <div className="row"><RatingChip rating={p.rating} /></div>
       </div>
     </>
   );
@@ -248,8 +338,26 @@ export function Modal({ children, onClose }) {
   );
 }
 
-export function Avatar({ name, space, lg }) {
-  return <div className={'avatar' + (space ? ' space' : '') + (lg ? ' lg' : '')}>{initials(name)}</div>;
+export function Avatar({ name, space, lg, sm }) {
+  return <div className={'avatar' + (space ? ' space' : '') + (lg ? ' lg' : '') + (sm ? ' sm' : '')}>{initials(name)}</div>;
+}
+
+export function KindTile({ kind, urgent, size = 20 }) {
+  return (
+    <div className={'tile' + (urgent ? ' urgent' : kind === 'sala' ? ' sala' : '')}>
+      <Icon name={urgent ? 'bolt' : kind === 'sala' ? 'door' : 'steth'} size={size} />
+    </div>
+  );
+}
+
+export function Empty({ icon = 'search', title, children }) {
+  return (
+    <div className="empty card">
+      <div className="big"><Icon name={icon} size={28} /></div>
+      <p style={{ color: 'var(--ink)', fontWeight: 600 }}>{title}</p>
+      {children}
+    </div>
+  );
 }
 
 export function useGeolocation() {

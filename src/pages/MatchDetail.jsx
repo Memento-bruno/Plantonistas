@@ -3,8 +3,9 @@ import { Link, useParams } from 'react-router-dom';
 import { api, brl, dateBR } from '../api.js';
 import { useApp } from '../App.jsx';
 import { professionLabel, spaceTypeLabel } from '../shared/catalog.js';
-import { Avatar, Stars, RatingChip } from '../components.jsx';
+import { Avatar, Stars, RatingChip, VerifiedChip } from '../components.jsx';
 import { MATCH_STATUS } from './Matches.jsx';
+import Icon from '../icons.jsx';
 
 export default function MatchDetail() {
   const { id } = useParams();
@@ -14,6 +15,7 @@ export default function MatchDetail() {
   const [text, setText] = useState('');
   const [stars, setStars] = useState(0);
   const chatRef = useRef(null);
+  const chatCard = useRef(null);
   const isPro = me.user.role === 'pro';
 
   const load = () => api(`/matches/${id}`).then((r) => { setM(r); if (r.my_rating) setStars(r.my_rating); }).catch((e) => setError(e.message));
@@ -53,31 +55,47 @@ export default function MatchDetail() {
   const other = isPro ? m.space : m.pro;
   const [label, cls] = MATCH_STATUS[m.status];
   const isPlantao = l.kind === 'plantao';
+  const open = m.status !== 'cancelado';
+  const mapsUrl = m.space.address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${m.space.address}, ${m.space.city_label || ''}`)}` : null;
 
   return (
     <div className="stack">
-      <Link to="/matches" className="small">← Matches</Link>
+      <Link to="/matches" className="btn btn-sm"><Icon name="back" size={16} /> Matches</Link>
       <div className="card stack">
-        <div className="row">
-          <Avatar name={other.name} space={isPro} />
+        <div className="row" style={{ gap: 12 }}>
+          <Avatar name={other.name} space={isPro} lg />
           <div className="grow">
             <h2 style={{ margin: 0 }}>{other.name}</h2>
             <div className="small muted">{isPro ? spaceTypeLabel(other.space_type) : `${professionLabel(other.profession)} · ${other.council} ${other.reg_number}/${other.reg_uf}`}</div>
-            <div className="row" style={{ marginTop: 4 }}><RatingChip rating={other.rating} />{other.verified ? <span className="chip ok">✔ Verificado</span> : null}</div>
+            <div className="row wrap" style={{ marginTop: 6, gap: 6 }}><RatingChip rating={other.rating} /><VerifiedChip verified={other.verified} /></div>
           </div>
         </div>
-        <span className={'chip ' + cls} style={{ alignSelf: 'flex-start' }}>{label}{m.via_urgent ? ' · aceite urgente' : ''}</span>
-        <dl className="kv">
-          <dt>{isPlantao ? 'Plantão' : 'Sala'}</dt><dd>{l.title}</dd>
-          <dt>Quando</dt><dd>{dateBR(l.date)} · {l.start_time}–{l.end_time}</dd>
-          {m.status !== 'cancelado' && (
-            <>
-              {m.space.address && <><dt>Endereço</dt><dd>{m.space.address}{m.space.city_label ? `, ${m.space.city_label}` : ''}</dd></>}
-              <dt>Telefone</dt><dd><a href={`tel:${other.phone}`}>{other.phone || '—'}</a></dd>
-              <dt>E-mail</dt><dd><a href={`mailto:${other.email}`}>{other.email}</a></dd>
-            </>
-          )}
-        </dl>
+
+        {open && (
+          <div className="quick">
+            <a href={other.phone ? `tel:${other.phone}` : undefined} className="on"><Icon name="phone" size={18} />Ligar</a>
+            <button type="button" onClick={() => chatCard.current?.scrollIntoView({ behavior: 'smooth' })}><Icon name="chat" size={18} />Mensagem</button>
+            {mapsUrl ? <a href={mapsUrl} target="_blank" rel="noreferrer"><Icon name="map" size={18} />Mapa</a> : <button type="button" disabled><Icon name="map" size={18} />Mapa</button>}
+            <a href={`mailto:${other.email}`}><Icon name="send" size={18} />E-mail</a>
+          </div>
+        )}
+
+        <div className="row between">
+          <span className={'chip ' + cls}>{label}{m.via_urgent ? ' · aceite urgente' : ''}</span>
+          <span className="small muted">{isPlantao ? 'Plantão' : 'Sala'}</span>
+        </div>
+        <div className="rowcard flat" style={{ boxShadow: 'none', cursor: 'default' }}>
+          <div className={'tile' + (isPlantao ? '' : ' sala')}><Icon name={isPlantao ? 'steth' : 'door'} /></div>
+          <div className="grow">
+            <div className="title">{l.title}</div>
+            <div className="small muted row" style={{ gap: 10 }}>
+              <span className="row" style={{ gap: 4 }}><Icon name="calendar" size={14} /> {dateBR(l.date)}</span>
+              <span className="row" style={{ gap: 4 }}><Icon name="clock" size={14} /> {l.start_time}–{l.end_time}</span>
+            </div>
+            {open && m.space.address && <div className="small muted row" style={{ gap: 4 }}><Icon name="pin" size={14} /> {m.space.address}{m.space.city_label ? `, ${m.space.city_label}` : ''}</div>}
+          </div>
+        </div>
+
         <div className="price">
           <div className="line"><span>{isPlantao ? (isPro ? 'Clínica paga' : 'Você paga') : (isPro ? 'Você paga' : 'Preço do turno')}</span><span>{brl(m.price.agreed)}</span></div>
           <div className="line muted"><span>Taxa da plataforma ({m.price.fee_pct}%)</span><span>− {brl(m.price.fee_value)}</span></div>
@@ -86,27 +104,29 @@ export default function MatchDetail() {
             <span>{brl(m.price.net)}</span>
           </div>
         </div>
-        {m.status === 'confirmado' && <p className="small muted">💳 Valor travado. Na versão final, o pagamento fica retido na plataforma e é liberado via PIX após o plantão.</p>}
+        {m.status === 'confirmado' && <p className="small muted row" style={{ gap: 6, alignItems: 'flex-start' }}><Icon name="shield" size={16} /> Valor travado. Na versão final, o pagamento fica retido na plataforma e é liberado via PIX após o plantão.</p>}
         {m.status === 'match' && !isPro && (
-          <button className="btn-primary btn-block" onClick={() => act('confirm', isPlantao ? 'Plantão confirmado!' : 'Reserva confirmada!')}>
-            ✔ Confirmar {isPlantao ? 'plantão' : 'reserva'} com {other.name}
+          <button className="btn-dark btn-block btn-lg" onClick={() => act('confirm', isPlantao ? 'Plantão confirmado!' : 'Reserva confirmada!')}>
+            <Icon name="check" /> Confirmar {isPlantao ? 'plantão' : 'reserva'}
           </button>
         )}
         {m.status === 'match' && isPro && <div className="notice small">Aguardando o espaço confirmar. Combine os detalhes pelo chat.</div>}
         {m.status === 'confirmado' && !isPro && <button className="btn-block" onClick={() => act('complete', 'Marcado como concluído.')}>Marcar como concluído</button>}
         {['confirmado', 'concluido'].includes(m.status) && (
           <div className="row between">
-            <span className="small">Avalie {isPro ? 'o espaço' : 'o profissional'}:</span>
+            <span className="small">Avalie {isPro ? 'o espaço' : 'o profissional'}</span>
             <Stars value={stars} onChange={rate} />
           </div>
         )}
-        {['match', 'confirmado'].includes(m.status) && (
-          <button className="btn-sm btn-danger" onClick={() => act('cancel', 'Cancelado.')}>Cancelar {m.status === 'confirmado' ? 'plantão' : 'match'}</button>
-        )}
-        {!isPro && <Link to={`/profissional/${m.pro.id}`} className="small">Ver currículo completo →</Link>}
+        <div className="row between">
+          {!isPro ? <Link to={`/profissional/${m.pro.id}`} className="small row" style={{ gap: 4 }}><Icon name="file" size={15} /> Ver currículo</Link> : <span />}
+          {['match', 'confirmado'].includes(m.status) && (
+            <button className="btn-sm btn-ghost btn-danger" onClick={() => act('cancel', 'Cancelado.')}>Cancelar {m.status === 'confirmado' ? 'plantão' : 'match'}</button>
+          )}
+        </div>
       </div>
 
-      <div className="card stack">
+      <div className="card stack" ref={chatCard}>
         <h3>Conversa</h3>
         <div className="chat" ref={chatRef}>
           {m.messages.length === 0 && <p className="small muted center">Diga olá e combine os detalhes.</p>}
@@ -117,10 +137,10 @@ export default function MatchDetail() {
             </div>
           ))}
         </div>
-        {m.status !== 'cancelado' && (
-          <form className="row" onSubmit={send}>
+        {open && (
+          <form className="composer" onSubmit={send}>
             <input className="grow" value={text} onChange={(e) => setText(e.target.value)} placeholder="Escreva uma mensagem" />
-            <button className="btn-primary">Enviar</button>
+            <button className="btn-primary" aria-label="Enviar"><Icon name="send" size={18} /></button>
           </form>
         )}
       </div>

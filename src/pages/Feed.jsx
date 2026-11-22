@@ -1,15 +1,20 @@
-import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { api, brl, km, dateBR } from '../api.js';
+import React, { useEffect, useMemo, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { api, brl } from '../api.js';
 import { useApp } from '../App.jsx';
-import { SwipeCard, ListingCardContent, MapView, Modal } from '../components.jsx';
+import { SwipeCard, ListingCardContent, Modal, DateStrip, Empty } from '../components.jsx';
+import { ListingRow } from './Home.jsx';
+import Icon from '../icons.jsx';
 
-export default function Feed({ kind }) {
+export default function Feed() {
   const { me, toast } = useApp();
   const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const kind = params.get('tipo') === 'sala' ? 'sala' : 'plantao';
   const [data, setData] = useState(null);
   const [showAll, setShowAll] = useState(false);
   const [view, setView] = useState('cards');
+  const [day, setDay] = useState(null);
   const [error, setError] = useState(null);
   const [counterFor, setCounterFor] = useState(null);
   const [counter, setCounter] = useState('');
@@ -18,18 +23,20 @@ export default function Feed({ kind }) {
 
   const load = () => {
     setError(null);
+    setData(null);
     api(`/feed?kind=${kind}${showAll ? '&showAll=1' : ''}`).then(setData).catch((e) => setError(e.message));
   };
   useEffect(load, [kind, showAll]);
 
   const feePct = me.fee_pct;
-  const items = data?.items || [];
+  const counts = useMemo(() => (data?.items || []).reduce((m, l) => ({ ...m, [l.date]: (m[l.date] || 0) + 1 }), {}), [data]);
+  const items = (data?.items || []).filter((l) => !day || l.date === day);
   const top = items[0];
 
-  const removeTop = (id) => setData((d) => ({ ...d, items: d.items.filter((x) => x.id !== id) }));
+  const removeItem = (id) => setData((d) => ({ ...d, items: d.items.filter((x) => x.id !== id) }));
 
   const swipe = async (l, value, counterOffer) => {
-    removeTop(l.id);
+    removeItem(l.id);
     try {
       const r = await api(`/listings/${l.id}/swipe`, { method: 'POST', body: { value, counter_offer: counterOffer } });
       if (r.match_id) setMatchPop({ id: r.match_id, l });
@@ -42,7 +49,6 @@ export default function Feed({ kind }) {
   const acceptUrgent = async (l) => {
     try {
       const r = await api(`/listings/${l.id}/accept-urgent`, { method: 'POST' });
-      removeTop(l.id);
       toast('Plantão confirmado! Você foi o primeiro a aceitar.');
       navigate(`/matches/${r.match_id}`);
     } catch (e) {
@@ -51,102 +57,80 @@ export default function Feed({ kind }) {
     }
   };
 
-  const center = { lat: me.profile.lat, lng: me.profile.lng };
-
   return (
     <div className="stack">
-      <div className="row between">
-        <div>
-          <h1 style={{ margin: 0 }}>{kind === 'plantao' ? 'Plantões perto de você' : 'Salas para alugar'}</h1>
-          <div className="small muted">Até {data?.radius_km ?? me.profile.radius_km} km{kind === 'plantao' && data ? ` · você recebe a partir de ${brl(data.min_rate)}` : ''}</div>
-        </div>
+      <h1 style={{ margin: 0 }}>Explorar</h1>
+      <div className="seg">
+        <button className={kind === 'plantao' ? 'on' : ''} onClick={() => { setParams({}); setDay(null); }}><Icon name="steth" size={16} /> Plantões</button>
+        <button className={kind === 'sala' ? 'on' : ''} onClick={() => { setParams({ tipo: 'sala' }); setDay(null); }}><Icon name="door" size={16} /> Salas</button>
       </div>
-      <div className="tabs">
-        <button className={view === 'cards' ? 'on' : ''} onClick={() => setView('cards')}>Cartões</button>
-        <button className={view === 'map' ? 'on' : ''} onClick={() => setView('map')}>Mapa</button>
-        <button className={view === 'list' ? 'on' : ''} onClick={() => setView('list')}>Lista</button>
+      <DateStrip value={day} onChange={setDay} counts={counts} allowAll days={14} />
+
+      <div className="row between">
+        <div className="small muted">
+          {items.length} {kind === 'plantao' ? 'plantão(ões)' : 'sala(s)'} até {data?.radius_km ?? me.profile.radius_km} km
+          {kind === 'plantao' && data ? ` · mín. ${brl(data.min_rate)}` : ''}
+        </div>
+        <div className="row" style={{ gap: 6 }}>
+          <button className={'icon-btn' + (view === 'cards' ? ' btn-dark' : '')} style={{ width: 38, height: 38 }} onClick={() => setView('cards')} aria-label="Cartões"><Icon name="cards" size={18} /></button>
+          <button className={'icon-btn' + (view === 'list' ? ' btn-dark' : '')} style={{ width: 38, height: 38 }} onClick={() => setView('list')} aria-label="Lista"><Icon name="list" size={18} /></button>
+        </div>
       </div>
 
       {kind === 'plantao' && data && (data.hidden_below_min > 0 || showAll) && (
         <label className="row small" style={{ cursor: 'pointer' }}>
-          <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} style={{ width: 'auto' }} />
+          <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} />
           Mostrar também vagas abaixo do meu mínimo{!showAll ? ` (${data.hidden_below_min})` : ''} para mandar contraproposta
         </label>
       )}
 
       {error && <div className="error">{error}</div>}
-      {!data && !error && <div className="empty">Carregando vagas…</div>}
+      {!data && !error && <div className="empty">Carregando…</div>}
 
-      {data && view === 'cards' && (
-        items.length === 0 ? (
-          <div className="empty card">
-            <div className="big">🔎</div>
-            <p>Nenhuma {kind === 'plantao' ? 'vaga de plantão' : 'sala'} nova no seu raio agora.</p>
-            <p className="small">Aumente o raio ou ajuste o valor mínimo no seu perfil.</p>
-          </div>
-        ) : (
-          <>
-            <div className="deck">
-              {items[1] && <div className="swipe-card behind"><ListingCardContent l={items[1]} feePct={feePct} /></div>}
-              <SwipeCard key={top.id} onSwipe={(dir) => swipe(top, dir)}>
-                <ListingCardContent l={top} feePct={feePct} />
-              </SwipeCard>
-            </div>
-            <div className="actions">
-              <button className="round nope" title="Passar" onClick={() => swipe(top, 'pass')}>✕</button>
-              {kind === 'plantao' && (
-                <button className="round small" title="Contraproposta" onClick={() => { setCounter(String(Math.max(top.price, Math.ceil(data.min_rate / (1 - feePct / 100) / 10) * 10))); setCounterFor(top); }}>💲</button>
-              )}
-              <button className="round like" title="Tenho interesse" onClick={() => swipe(top, 'like')}>♥</button>
-            </div>
-            {top.urgent && kind === 'plantao' && (
-              <button className="btn-accent btn-block" onClick={() => acceptUrgent(top)}>⚡ Aceitar agora (o primeiro leva)</button>
-            )}
-            <p className="center small muted">Arraste para a direita se tiver interesse, para a esquerda para passar. {items.length} na fila.</p>
-          </>
-        )
+      {data && items.length === 0 && (
+        <Empty icon={kind === 'plantao' ? 'steth' : 'door'} title={day ? 'Nada nesse dia' : `Nenhuma ${kind === 'plantao' ? 'vaga de plantão' : 'sala'} nova no seu raio`}>
+          <p className="small">{day ? 'Escolha outra data.' : 'Aumente o raio ou ajuste o valor mínimo no seu perfil.'}</p>
+        </Empty>
       )}
 
-      {data && view === 'map' && (
+      {data && items.length > 0 && view === 'cards' && (
         <>
-          <MapView
-            tall
-            center={center}
-            radiusKm={data.radius_km}
-            points={items.map((l) => ({ id: l.id, lat: l.space.lat, lng: l.space.lng, label: `${l.title} · ${kind === 'plantao' ? brl(l.pro_receives) : brl(l.price)}`, color: l.urgent ? '#dc2626' : kind === 'sala' ? '#4f46e5' : '#0f766e', l }))}
-            onSelect={(p) => setDetail(p.l)}
-          />
-          <p className="small muted center">Toque num ponto para ver a vaga. Azul é você.</p>
+          <div className="deck">
+            {items[1] && <div className="swipe-card behind"><ListingCardContent l={items[1]} feePct={feePct} /></div>}
+            <SwipeCard key={top.id} onSwipe={(dir) => swipe(top, dir)}>
+              <ListingCardContent l={top} feePct={feePct} />
+            </SwipeCard>
+          </div>
+          <div className="actions">
+            <button className="round nope" title="Passar" aria-label="Passar" onClick={() => swipe(top, 'pass')}><Icon name="x" size={26} stroke={2.2} /></button>
+            {kind === 'plantao' && (
+              <button className="round small" title="Contraproposta" aria-label="Contraproposta" onClick={() => { setCounter(String(Math.max(top.price, Math.ceil(data.min_rate / (1 - feePct / 100) / 10) * 10))); setCounterFor(top); }}>
+                <Icon name="money" size={20} />
+              </button>
+            )}
+            <button className="round like" title="Tenho interesse" aria-label="Tenho interesse" onClick={() => swipe(top, 'like')}><Icon name="heart" size={30} style={{ fill: '#fff' }} /></button>
+          </div>
+          {top.urgent && kind === 'plantao' && (
+            <button className="btn-dark btn-block btn-lg" onClick={() => acceptUrgent(top)}><Icon name="bolt" /> Aceitar agora (o primeiro leva)</button>
+          )}
+          <p className="center small muted">Arraste para a direita se tiver interesse, para a esquerda para passar.</p>
         </>
       )}
 
-      {data && view === 'list' && (
-        <div className="card" style={{ padding: 0 }}>
-          {items.length === 0 && <div className="empty">Nada por aqui.</div>}
-          {items.map((l) => (
-            <div key={l.id} className="list-item" onClick={() => setDetail(l)} style={{ cursor: 'pointer' }}>
-              <div className="grow">
-                <div className="row wrap" style={{ gap: 4 }}>
-                  <strong>{l.title}</strong>
-                  {l.urgent && <span className="chip urgent">⚡</span>}
-                  {l.space_interested && <span className="chip ok">💚</span>}
-                </div>
-                <div className="small muted">{l.space.name} · {dateBR(l.date)} {l.start_time}–{l.end_time} · {km(l.distance_km)}</div>
-              </div>
-              <strong style={{ color: 'var(--brand)' }}>{brl(kind === 'plantao' ? l.pro_receives : l.price)}</strong>
-            </div>
-          ))}
+      {data && items.length > 0 && view === 'list' && (
+        <div className="rows">
+          {items.map((l) => <ListingRow key={l.id} l={l} onClick={() => setDetail(l)} />)}
         </div>
       )}
 
       {detail && (
         <Modal onClose={() => setDetail(null)}>
-          <div className="swipe-card" style={{ position: 'relative', maxHeight: '70vh' }}>
+          <div className="swipe-card" style={{ position: 'relative', maxHeight: '64vh', boxShadow: 'none' }}>
             <ListingCardContent l={detail} feePct={feePct} />
           </div>
           <div className="row" style={{ marginTop: 12 }}>
             <button className="grow" onClick={() => { swipe(detail, 'pass'); setDetail(null); }}>Passar</button>
-            <button className="grow btn-primary" onClick={() => { swipe(detail, 'like'); setDetail(null); }}>♥ Tenho interesse</button>
+            <button className="grow btn-primary" onClick={() => { swipe(detail, 'like'); setDetail(null); }}><Icon name="heart" size={18} /> Tenho interesse</button>
           </div>
         </Modal>
       )}
@@ -165,7 +149,7 @@ export default function Feed({ kind }) {
             </div>
             <div className="row">
               <button className="grow" onClick={() => setCounterFor(null)}>Cancelar</button>
-              <button className="grow btn-primary" onClick={() => { swipe(counterFor, 'like', Number(counter)); setCounterFor(null); }}>Enviar interesse</button>
+              <button className="grow btn-dark" onClick={() => { swipe(counterFor, 'like', Number(counter)); setCounterFor(null); }}>Enviar interesse</button>
             </div>
           </div>
         </Modal>
@@ -174,11 +158,11 @@ export default function Feed({ kind }) {
       {matchPop && (
         <Modal onClose={() => setMatchPop(null)}>
           <div className="match-pop stack">
-            <div className="big">🎉</div>
+            <div className="big"><Icon name="heart" size={40} style={{ fill: 'currentColor' }} /></div>
             <h2>Deu match!</h2>
-            <p>{matchPop.l.space.name} também tem interesse em você para "{matchPop.l.title}". O chat e os contatos estão liberados.</p>
-            <button className="btn-primary btn-block" onClick={() => navigate(`/matches/${matchPop.id}`)}>Abrir conversa</button>
-            <button className="btn-block" onClick={() => setMatchPop(null)}>Continuar vendo vagas</button>
+            <p className="muted">{matchPop.l.space.name} também tem interesse em você para "{matchPop.l.title}". O chat e os contatos estão liberados.</p>
+            <button className="btn-dark btn-block btn-lg" onClick={() => navigate(`/matches/${matchPop.id}`)}>Abrir conversa</button>
+            <button className="btn-block" onClick={() => setMatchPop(null)}>Continuar explorando</button>
           </div>
         </Modal>
       )}

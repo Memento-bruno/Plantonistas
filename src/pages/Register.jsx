@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import { api } from '../api.js';
 import { useApp } from '../App.jsx';
 import { PROFESSIONS, SPACE_TYPES } from '../shared/catalog.js';
+import Icon from '../icons.jsx';
+import Logo from '../Logo.jsx';
 
 export default function Register() {
   const { login } = useApp();
@@ -26,11 +28,12 @@ export default function Register() {
   };
 
   return (
-    <form className="card stack" onSubmit={submit} style={{ marginTop: 16 }}>
-      <h1>Criar conta</h1>
-      <div className="tabs">
-        <button type="button" className={f.role === 'pro' ? 'on' : ''} onClick={() => setF({ ...f, role: 'pro' })}>Sou profissional</button>
-        <button type="button" className={f.role === 'space' ? 'on' : ''} onClick={() => setF({ ...f, role: 'space' })}>Tenho um espaço</button>
+    <form className="stack" onSubmit={submit} style={{ paddingTop: 20 }}>
+      <Link to="/entrar" className="brandmark" style={{ textDecoration: 'none', color: 'inherit' }}><Logo size={28} /> Plantonistas</Link>
+      <h1 className="display" style={{ marginBottom: 0 }}>Crie sua <b>conta</b></h1>
+      <div className="seg">
+        <button type="button" className={f.role === 'pro' ? 'on' : ''} onClick={() => setF({ ...f, role: 'pro' })}><Icon name="steth" size={16} /> Sou profissional</button>
+        <button type="button" className={f.role === 'space' ? 'on' : ''} onClick={() => setF({ ...f, role: 'space' })}><Icon name="building" size={16} /> Tenho um espaço</button>
       </div>
       <p className="small muted">
         {f.role === 'pro'
@@ -51,7 +54,7 @@ export default function Register() {
       <label className="field">E-mail<input type="email" value={f.email} onChange={set('email')} required /></label>
       <label className="field">Telefone / WhatsApp<input value={f.phone} onChange={set('phone')} placeholder="(11) 99999-9999" /></label>
       <label className="field">Senha<input type="password" value={f.password} onChange={set('password')} minLength={6} required /></label>
-      <button className="btn-primary btn-block" disabled={busy}>Criar conta</button>
+      <button className="btn-dark btn-block btn-lg" disabled={busy}>Criar conta</button>
       <p className="center small">Já tem conta? <Link to="/entrar">Entrar</Link></p>
     </form>
   );

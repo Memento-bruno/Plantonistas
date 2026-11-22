@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { api, brl, dateBR } from '../api.js';
 import { useApp } from '../App.jsx';
 import { professionLabel, spaceTypeLabel } from '../shared/catalog.js';
-import { useGeolocation } from '../components.jsx';
+import { useGeolocation, KindTile } from '../components.jsx';
+import Icon from '../icons.jsx';
 
 export default function Admin() {
   const { toast, refreshMe, logout } = useApp();
@@ -41,14 +42,14 @@ export default function Admin() {
   const s = d.stats;
   return (
     <div className="stack">
-      <h1>Painel administrativo</h1>
+      <h1 className="display" style={{ marginBottom: 0 }}>Painel da <b>equipe</b></h1>
       <div className="stats">
-        <div className="stat"><div className="v">{s.pros}</div><div className="l">Profissionais</div></div>
-        <div className="stat"><div className="v">{s.spaces}</div><div className="l">Espaços</div></div>
-        <div className="stat"><div className="v">{s.open_listings}</div><div className="l">Vagas abertas</div></div>
-        <div className="stat"><div className="v">{s.matches}</div><div className="l">Matches ({s.confirmed} confirmados)</div></div>
-        <div className="stat"><div className="v">{brl(s.gmv)}</div><div className="l">Volume confirmado</div></div>
-        <div className="stat"><div className="v">{brl(s.revenue)}</div><div className="l">Receita da plataforma</div></div>
+        <div className="stat"><div className="l"><Icon name="users" size={15} /> Profissionais</div><div className="v">{s.pros}</div></div>
+        <div className="stat"><div className="l"><Icon name="building" size={15} /> Espaços</div><div className="v">{s.spaces}</div></div>
+        <div className="stat"><div className="l"><Icon name="file" size={15} /> Vagas abertas</div><div className="v">{s.open_listings}</div></div>
+        <div className="stat"><div className="l"><Icon name="heart" size={15} /> Matches</div><div className="v">{s.matches} <small>{s.confirmed} confirmados</small></div></div>
+        <div className="stat"><div className="l"><Icon name="money" size={15} /> Volume confirmado</div><div className="v">{brl(s.gmv)}</div></div>
+        <div className="stat"><div className="l"><Icon name="star" size={15} /> Receita da plataforma</div><div className="v" style={{ color: 'var(--brand-deep)' }}>{brl(s.revenue)}</div></div>
       </div>
 
       <div className="card stack">
@@ -57,7 +58,7 @@ export default function Admin() {
         <div className="row">
           <input type="number" min="0" max="50" step="0.5" value={fee} onChange={(e) => setFee(e.target.value)} style={{ maxWidth: 120 }} />
           <span>%</span>
-          <button className="btn-primary" onClick={saveFee}>Salvar</button>
+          <button className="btn-dark" onClick={saveFee}>Salvar</button>
         </div>
       </div>
 
@@ -77,7 +78,7 @@ export default function Admin() {
                   <td className="small">{u.role === 'pro' ? <>{professionLabel(u.profession)}<br />{u.council} {u.reg_number || '—'}/{u.reg_uf || ''}</> : spaceTypeLabel(u.space_type)}</td>
                   <td>
                     {u.verified
-                      ? <button className="btn-sm" onClick={() => verify(u, false)}>✔ Verificado</button>
+                      ? <button className="btn-sm" onClick={() => verify(u, false)}><Icon name="check" size={14} /> Verificado</button>
                       : <button className="btn-sm btn-primary" onClick={() => verify(u, true)}>Aprovar</button>}
                   </td>
                 </tr>
@@ -95,7 +96,7 @@ export default function Admin() {
             <tbody>
               {d.listings.map((l) => (
                 <tr key={l.id}>
-                  <td>{l.kind === 'plantao' ? '🩺' : '🚪'} {l.title}{l.urgent ? ' ⚡' : ''}<div className="small muted">{l.space_name}</div></td>
+                  <td><div className="row" style={{ gap: 8 }}><KindTile kind={l.kind} urgent={!!l.urgent} size={16} /><div>{l.title}<div className="small muted">{l.space_name}</div></div></div></td>
                   <td className="small">{dateBR(l.date)}</td>
                   <td className="small">{brl(l.price)}<div className="muted">líq. {brl(l.net)}</div></td>
                   <td className="small">{l.status}</td>
@@ -110,7 +111,7 @@ export default function Admin() {
         <h3>Dados de demonstração</h3>
         <p className="small muted">Centro atual: {d.center.label} ({d.center.lat.toFixed(3)}, {d.center.lng.toFixed(3)})</p>
         {geo.error && <div className="error small">{geo.error}</div>}
-        <button onClick={recenter} disabled={geo.loading}>📍 Mover a demo para perto de mim</button>
+        <button onClick={recenter} disabled={geo.loading}><Icon name="gps" size={18} /> Mover a demo para perto de mim</button>
         <button className="btn-danger" onClick={reset}>{confirmReset ? 'Toque de novo: apaga tudo e recria a demo' : 'Recriar dados de demonstração'}</button>
       </div>
     </div>

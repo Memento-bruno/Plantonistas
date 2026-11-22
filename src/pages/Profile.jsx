@@ -3,7 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { api, brl } from '../api.js';
 import { useApp, homeFor } from '../App.jsx';
 import { PROFESSIONS, SPACE_TYPES, STRUCTURE_ITEMS, DAYS, SHIFTS, UFS, councilFor } from '../shared/catalog.js';
-import { MapPicker, ChipSelect, useGeolocation, RatingChip, Avatar } from '../components.jsx';
+import { MapPicker, ChipSelect, useGeolocation, RatingChip, Avatar, VerifiedChip } from '../components.jsx';
+import Icon from '../icons.jsx';
 
 export default function Profile() {
   const { me, setMe, toast } = useApp();
@@ -57,6 +58,7 @@ export default function Profile() {
 
   return (
     <form className="stack" onSubmit={save}>
+      <h1 className="display" style={{ marginBottom: 0 }}>Seu <b>perfil</b></h1>
       {!me.profile_complete && (
         <div className="notice">Bem-vindo(a)! Complete seu perfil e marque sua localização para começar a {isPro ? 'receber vagas próximas' : 'encontrar profissionais próximos'}.</div>
       )}
@@ -67,7 +69,7 @@ export default function Profile() {
           <div className="muted small">{me.user.email}</div>
           <div className="row" style={{ marginTop: 6 }}>
             <RatingChip rating={p.rating} />
-            {me.user.verified ? <span className="chip ok">✔ Verificado</span> : <span className="chip warn">Verificação pendente</span>}
+            <VerifiedChip verified={me.user.verified} />
           </div>
         </div>
       </div>
@@ -156,13 +158,13 @@ export default function Profile() {
         <h3>Localização</h3>
         {!isPro && <label className="field">Endereço (só aparece depois do match)<input value={f.address} onChange={set('address')} placeholder="Rua, número" /></label>}
         <label className="field">Bairro / cidade<input value={f.city_label} onChange={set('city_label')} placeholder="Ex.: Pinheiros, São Paulo" /></label>
-        <button type="button" onClick={useMyLocation} disabled={geo.loading}>📍 {geo.loading ? 'Localizando…' : 'Usar minha localização atual'}</button>
+        <button type="button" onClick={useMyLocation} disabled={geo.loading}><Icon name="gps" size={18} /> {geo.loading ? 'Localizando…' : 'Usar minha localização atual'}</button>
         {geo.error && <div className="error small">{geo.error}</div>}
-        <p className="small muted">Ou toque no mapa para marcar {isPro ? 'de onde você sai' : 'onde fica o espaço'}.</p>
+        <p className="small muted">Ou toque no mapa para marcar {isPro ? 'de onde você sai. Clínicas só veem a sua região, nunca o ponto exato' : 'onde fica o espaço'}.</p>
         <MapPicker lat={f.lat} lng={f.lng} radiusKm={isPro ? f.radius_km : null} onChange={(lat, lng) => setF((s) => ({ ...s, lat, lng }))} />
       </div>
 
-      <button className="btn-primary btn-block" disabled={busy}>{busy ? 'Salvando…' : 'Salvar perfil'}</button>
+      <button className="btn-dark btn-block btn-lg" disabled={busy}>{busy ? 'Salvando…' : 'Salvar perfil'}</button>
     </form>
   );
 }

@@ -2,9 +2,13 @@
 
 Marketplace que conecta profissionais de saúde a clínicas que precisam de plantonista e a donos de salas para alugar. Match por interesse mútuo (estilo Tinder), busca por proximidade (estilo Uber) e preço com taxa da plataforma.
 
-**Versão de testes:** https://plantonistas.brunofelixf.workers.dev (contas de demonstração na tela de entrada, senha `demo123`).
+**Versão de testes:** https://plantonistas.brunofelixf.workers.dev (botão **Demos** na página inicial: clínica, locador de salas ou profissional; senha `demo123`).
 
 ## O que tem no MVP
+
+- **Início como painel**: resumo (a receber, matches, plantões e salas no raio), próximo plantão, urgentes com "Aceitar", clínicas procurando plantonista, salas disponíveis e prévia do mapa.
+- **Aba Mapa**: profissionais veem plantões e salas com filtro e um painel de aceitar/recusar; espaços veem os profissionais por perto.
+- **Privacidade da localização**: a API nunca devolve a posição exata de um profissional para terceiros, só a região (célula de ~3 km) e a distância arredondada.
 
 - **Cadastro dos dois lados**: profissional (profissão, conselho/registro, especialidades, currículo, raio de deslocamento, valor mínimo, dias e turnos) e espaço (clínica, consultório, salas avulsas, pronto atendimento, hospital; estrutura, especialidades que atende e que busca).
 - **Localização** pelo GPS do navegador ou tocando no mapa. A cidade não é fixa: a busca usa a distância real.
@@ -21,7 +25,7 @@ Ainda não tem: pagamento real (split/PIX), notificações push, verificação a
 
 ## Stack
 
-- Front: React + Vite (`src/`), Leaflet + OpenStreetMap para mapas.
+- Front: React + Vite (`src/`), Leaflet com mapas OpenStreetMap/CARTO, fonte Inter e ícones SVG próprios (`src/icons.jsx`).
 - API: Hono num Cloudflare Worker (`worker/`).
 - Banco: SQLite dentro de um Durable Object (`worker/schema.js`). Os dados de demonstração são criados automaticamente no primeiro acesso (`worker/seed.js`).
 - O build embute o front no Worker (`scripts/embed-assets.mjs`), então o deploy é um único script.

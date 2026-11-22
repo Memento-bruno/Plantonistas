@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { api, brl, km } from '../api.js';
 import { professionLabel } from '../shared/catalog.js';
-import { Avatar, RatingChip } from '../components.jsx';
+import { Avatar, RatingChip, VerifiedChip } from '../components.jsx';
+import Icon from '../icons.jsx';
 
 export default function ProView() {
   const { id } = useParams();
@@ -14,21 +15,23 @@ export default function ProView() {
   if (!p) return <div className="empty">Carregando…</div>;
   return (
     <div className="stack">
-      <a href="#" className="small" onClick={(e) => { e.preventDefault(); navigate(-1); }}>← Voltar</a>
-      <div className="card stack">
-        <div className="row">
-          <Avatar name={p.name} lg />
-          <div>
-            <h1 style={{ margin: 0 }}>{p.name}</h1>
-            <div className="muted">{professionLabel(p.profession)} · {p.council} {p.reg_number}/{p.reg_uf}</div>
-            <div className="row" style={{ marginTop: 6 }}>
-              <RatingChip rating={p.rating} />
-              {p.verified ? <span className="chip ok">✔ Registro verificado</span> : <span className="chip warn">Registro em análise</span>}
-            </div>
-          </div>
+      <button className="btn-sm" onClick={() => navigate(-1)}><Icon name="back" size={16} /> Voltar</button>
+      <div className="card stack center">
+        <div style={{ display: 'flex', justifyContent: 'center' }}><Avatar name={p.name} lg /></div>
+        <div>
+          <h1 style={{ margin: 0 }}>{p.name}</h1>
+          <div className="muted">{professionLabel(p.profession)} · {p.council} {p.reg_number}/{p.reg_uf}</div>
         </div>
-        <div className="chips">{p.specialties.map((s) => <span key={s} className="chip">{s}</span>)}</div>
-        {p.bio && <p>{p.bio}</p>}
+        <div className="row wrap" style={{ justifyContent: 'center', gap: 6 }}>
+          <RatingChip rating={p.rating} />
+          <VerifiedChip verified={p.verified} label="Registro verificado" />
+        </div>
+        <div className="chips" style={{ justifyContent: 'center' }}>{p.specialties.map((s) => <span key={s} className="chip">{s}</span>)}</div>
+        {p.bio && <p className="small">{p.bio}</p>}
+      </div>
+      <div className="stats">
+        <div className="stat"><div className="l"><Icon name="money" size={15} /> Mínimo</div><div className="v">{brl(p.min_rate)}</div></div>
+        <div className="stat"><div className="l"><Icon name="pin" size={15} /> Distância</div><div className="v">{p.distance_km != null ? `≈ ${km(p.distance_km)}` : '—'} <small>atende até {p.radius_km} km</small></div></div>
       </div>
       <div className="card stack">
         <h3>Currículo</h3>
@@ -36,13 +39,12 @@ export default function ProView() {
           <dt>Formação</dt><dd>{p.education || '—'}</dd>
           <dt>Experiência</dt><dd>{p.experience || '—'}</dd>
           <dt>Procedimentos</dt><dd>{p.procedures || '—'}</dd>
-          <dt>Disponibilidade</dt><dd>{p.available_days.join(', ') || '—'} · {p.available_shifts.join(', ') || '—'}</dd>
-          <dt>Mínimo por plantão</dt><dd>{brl(p.min_rate)}</dd>
-          <dt>Atende até</dt><dd>{p.radius_km} km{p.distance_km != null ? ` (está a ${km(p.distance_km)})` : ''}</dd>
+          <dt>Dias</dt><dd>{p.available_days.join(', ') || '—'}</dd>
+          <dt>Turnos</dt><dd>{p.available_shifts.join(', ') || '—'}</dd>
           {p.phone && <><dt>Telefone</dt><dd>{p.phone}</dd></>}
           {p.email && <><dt>E-mail</dt><dd>{p.email}</dd></>}
         </dl>
-        {!p.phone && <p className="small muted">Contatos liberados depois do match.</p>}
+        {!p.phone && <p className="small muted row" style={{ gap: 6 }}><Icon name="shield" size={15} /> Contatos liberados depois do match. A localização exata nunca é exibida.</p>}
       </div>
     </div>
   );

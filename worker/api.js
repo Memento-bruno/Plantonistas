@@ -26,17 +26,27 @@ const ratingOf = (c, userId) => {
 const proRow = (c, id) => one(c, 'SELECT u.id, u.name, u.email, u.phone, u.verified, p.* FROM users u JOIN professionals p ON p.user_id = u.id WHERE u.id = ?', id);
 const spaceRow = (c, id) => one(c, 'SELECT u.id, u.name, u.email, u.phone, u.verified, s.* FROM users u JOIN spaces s ON s.user_id = u.id WHERE u.id = ?', id);
 
-function publicPro(c, p, { withContact = false, distance = null } = {}) {
+// A localização exata do profissional nunca sai da API para terceiros:
+// só a região (centro de uma célula de ~3 km) e a distância arredondada.
+const REGION_STEP = 0.03; // graus (~3,3 km)
+export const REGION_RADIUS_KM = 2.5;
+const regionOf = (lat, lng) => (lat == null ? null : {
+  lat: Math.floor(lat / REGION_STEP) * REGION_STEP + REGION_STEP / 2,
+  lng: Math.floor(lng / REGION_STEP) * REGION_STEP + REGION_STEP / 2,
+  radius_km: REGION_RADIUS_KM,
+});
+
+function publicPro(c, p, { withContact = false, distance = null, self = false } = {}) {
   if (!p) return null;
   return {
     id: p.id, name: p.name, verified: !!p.verified, profession: p.profession, specialties: parseJSON(p.specialties),
     council: p.council, reg_number: p.reg_number, reg_uf: p.reg_uf, bio: p.bio, education: p.education,
     experience: p.experience, procedures: p.procedures, city_label: p.city_label, radius_km: p.radius_km,
     min_rate: p.min_rate, available_days: parseJSON(p.available_days), available_shifts: parseJSON(p.available_shifts),
-    distance_km: distance !== null ? Math.round(distance * 10) / 10 : null, rating: ratingOf(c, p.id),
-    // Localização aproximada (~1 km) para o mapa, sem expor o endereço exato
-    approx_lat: p.lat != null ? Math.round(p.lat * 100) / 100 : null, approx_lng: p.lng != null ? Math.round(p.lng * 100) / 100 : null,
-    ...(withContact ? { email: p.email, phone: p.phone, lat: p.lat, lng: p.lng } : {}),
+    distance_km: distance !== null ? Math.max(1, Math.round(distance)) : null, rating: ratingOf(c, p.id),
+    region: regionOf(p.lat, p.lng),
+    ...(withContact ? { email: p.email, phone: p.phone } : {}),
+    ...(self ? { lat: p.lat, lng: p.lng } : {}),
   };
 }
 
@@ -165,7 +175,7 @@ function meOut(c) {
   let profile = null;
   if (u.role === 'pro') {
     const p = proRow(c, u.id);
-    profile = { ...publicPro(c, p, { withContact: true }) };
+    profile = { ...publicPro(c, p, { withContact: true, self: true }) };
   } else if (u.role === 'space') {
     const s = spaceRow(c, u.id);
     profile = { ...publicSpace(c, s, { withContact: true }) };
@@ -397,6 +407,23 @@ app.post('/api/listings/:id/candidates/:proId/swipe', need('space'), async (c) =
           ON CONFLICT (listing_id, pro_id, side) DO UPDATE SET value=excluded.value`, id, proId, value);
   const matchId = value === 'like' ? maybeMatch(c, id, proId) : null;
   return c.json({ ok: true, match_id: matchId });
+});
+
+// Profissionais perto do espaço (para o mapa do espaço). Posição aproximada, sem contatos.
+app.get('/api/nearby-pros', need('space'), (c) => {
+  const u = c.get('user');
+  const s = spaceRow(c, u.id);
+  if (!s || s.lat === null) return err(c, 400, 'Complete o perfil com a localização.');
+  const maxKm = Math.min(Number(c.req.query('km')) || 25, 100);
+  const rows = all(c, "SELECT u.id, u.name, u.email, u.phone, u.verified, p.* FROM users u JOIN professionals p ON p.user_id=u.id WHERE u.role='pro' AND p.lat IS NOT NULL");
+  const items = [];
+  for (const p of rows) {
+    const d = distanceKm(s.lat, s.lng, p.lat, p.lng);
+    if (d === null || d > maxKm) continue;
+    items.push({ ...publicPro(c, p, { distance: d }), reaches_you: d <= p.radius_km });
+  }
+  items.sort((a, b) => a.distance_km - b.distance_km);
+  return c.json({ items, center: { lat: s.lat, lng: s.lng }, km: maxKm });
 });
 
 // Perfil público de profissional

@@ -12,6 +12,10 @@ import Matches from './pages/Matches.jsx';
 import MatchDetail from './pages/MatchDetail.jsx';
 import ProView from './pages/ProView.jsx';
 import Admin from './pages/Admin.jsx';
+import Home from './pages/Home.jsx';
+import MapPage from './pages/MapPage.jsx';
+import Icon from './icons.jsx';
+import Logo from './Logo.jsx';
 
 const Ctx = createContext(null);
 export const useApp = () => useContext(Ctx);
@@ -87,7 +91,7 @@ export function homeFor(m) {
   if (!m) return '/entrar';
   if (m.user.role === 'admin') return '/admin';
   if (!m.profile_complete) return '/perfil';
-  return m.user.role === 'pro' ? '/plantoes' : '/vagas';
+  return '/inicio';
 }
 
 function Authed() {
@@ -101,8 +105,9 @@ function Authed() {
       <Route path="/matches" element={<Matches />} />
       <Route path="/matches/:id" element={<MatchDetail />} />
       <Route path="/profissional/:id" element={<ProView />} />
-      {role === 'pro' && <Route path="/plantoes" element={<Feed kind="plantao" key="plantao" />} />}
-      {role === 'pro' && <Route path="/salas" element={<Feed kind="sala" key="sala" />} />}
+      {role !== 'admin' && <Route path="/inicio" element={<Home />} />}
+      {role !== 'admin' && <Route path="/mapa" element={<MapPage />} />}
+      {role === 'pro' && <Route path="/explorar" element={<Feed />} />}
       {role === 'space' && <Route path="/vagas" element={<MyListings />} />}
       {role === 'space' && <Route path="/vagas/nova" element={<ListingForm />} />}
       {role === 'space' && <Route path="/vagas/:id/editar" element={<ListingForm />} />}
@@ -115,21 +120,24 @@ function Authed() {
 
 function TopBar() {
   const { me, logout } = useApp();
-  const roleLabel = { pro: 'Profissional', space: 'Espaço', admin: 'Admin' }[me.user.role];
+  const pending = usePendingMatches();
   return (
-    <header className="topbar">
-      <div className="logo"><img src="/icon.svg" alt="" />Plantonistas</div>
-      <div className="who">
-        <div><strong>{me.user.name}</strong></div>
-        <div>{roleLabel}{me.user.verified ? ' · verificado' : ''}</div>
+    <header className="greet">
+      <div className="brandmark"><Logo size={28} /><span>Plantonistas</span></div>
+      <div className="tools">
+        {me.user.role !== 'admin' && (
+          <NavLink to="/matches" className="btn icon-btn" aria-label="Matches e mensagens">
+            <Icon name="bell" />
+            {pending > 0 && <span className="badge">{pending}</span>}
+          </NavLink>
+        )}
+        <button className="icon-btn" onClick={logout} aria-label="Sair" title="Sair"><Icon name="logout" /></button>
       </div>
-      <button className="btn-sm" onClick={logout} title="Sair">Sair</button>
     </header>
   );
 }
 
-function BottomNav() {
-  const { me } = useApp();
+function usePendingMatches() {
   const [pending, setPending] = useState(0);
   const loc = useLocation();
   useEffect(() => {
@@ -137,20 +145,24 @@ function BottomNav() {
       .then((r) => setPending(r.items.filter((m) => m.status === 'match').length))
       .catch(() => {});
   }, [loc.pathname]);
+  return pending;
+}
+
+function BottomNav() {
+  const { me } = useApp();
+  const pending = usePendingMatches();
   const items = me.user.role === 'pro'
-    ? [['/plantoes', '🩺', 'Plantões'], ['/salas', '🚪', 'Salas'], ['/matches', '💬', 'Matches'], ['/perfil', '👤', 'Perfil']]
-    : [['/vagas', '📋', 'Minhas vagas'], ['/vagas/nova', '➕', 'Publicar'], ['/matches', '💬', 'Matches'], ['/perfil', '🏥', 'Perfil']];
+    ? [['/inicio', 'home', 'Início'], ['/mapa', 'map', 'Mapa'], ['/explorar', 'cards', 'Explorar'], ['/matches', 'chat', 'Matches'], ['/perfil', 'user', 'Perfil']]
+    : [['/inicio', 'home', 'Início'], ['/mapa', 'map', 'Mapa'], ['/vagas/nova', 'plus', 'Publicar'], ['/matches', 'chat', 'Matches'], ['/perfil', 'building', 'Perfil']];
   return (
     <nav className="bottomnav">
-      <div className="inner">
-        {items.map(([to, ico, label]) => (
-          <NavLink key={to} to={to} end>
-            <span className="ico">{ico}</span>
-            {label}
-            {to === '/matches' && pending > 0 && <span className="badge">{pending}</span>}
-          </NavLink>
-        ))}
-      </div>
+      {items.map(([to, ico, label]) => (
+        <NavLink key={to} to={to} end>
+          <span className="ico"><Icon name={ico} size={20} /></span>
+          {label}
+          {to === '/matches' && pending > 0 && <span className="badge">{pending}</span>}
+        </NavLink>
+      ))}
     </nav>
   );
 }

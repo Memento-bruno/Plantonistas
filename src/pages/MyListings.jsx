@@ -1,54 +1,53 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api, brl, dateBR } from '../api.js';
-import { professionLabel } from '../shared/catalog.js';
+import { api } from '../api.js';
+import { Empty } from '../components.jsx';
+import { ListingRow } from './Home.jsx';
+import Icon from '../icons.jsx';
 
-const STATUS = { aberta: ['Aberta', 'ok'], preenchida: ['Preenchida', 'gray'], cancelada: ['Cancelada', 'gray'] };
+const GROUPS = [['aberta', 'Abertas'], ['preenchida', 'Preenchidas'], ['cancelada', 'Canceladas']];
 
 export default function MyListings() {
   const [items, setItems] = useState(null);
+  const [tab, setTab] = useState('aberta');
   const [error, setError] = useState(null);
   useEffect(() => { api('/my/listings').then((r) => setItems(r.items)).catch((e) => setError(e.message)); }, []);
+  const shown = (items || []).filter((l) => l.status === tab);
 
   return (
     <div className="stack">
       <div className="row between">
-        <h1 style={{ margin: 0 }}>Minhas vagas</h1>
-        <Link to="/vagas/nova" className="btn btn-primary btn-sm">+ Publicar</Link>
+        <h1 className="display" style={{ margin: 0 }}>Minhas <b>vagas</b></h1>
+        <Link to="/vagas/nova" className="btn btn-dark btn-sm"><Icon name="plus" size={16} /> Publicar</Link>
+      </div>
+      <div className="pills">
+        {GROUPS.map(([id, label]) => (
+          <button key={id} className={'pill' + (tab === id ? ' on' : '')} onClick={() => setTab(id)}>
+            {label} {items ? `(${items.filter((l) => l.status === id).length})` : ''}
+          </button>
+        ))}
       </div>
       {error && <div className="error">{error}</div>}
-      {items && items.length === 0 && (
-        <div className="empty card">
-          <div className="big">📋</div>
-          <p>Você ainda não publicou nada.</p>
-          <Link to="/vagas/nova" className="btn btn-primary">Publicar plantão ou sala</Link>
-        </div>
+      {items && shown.length === 0 && (
+        <Empty icon="file" title="Nada por aqui">
+          {tab === 'aberta' && <Link to="/vagas/nova" className="btn btn-primary" style={{ marginTop: 8 }}>Publicar plantão ou sala</Link>}
+        </Empty>
       )}
-      {items && items.length > 0 && (
-        <div className="card" style={{ padding: 0 }}>
-          {items.map((l) => (
-            <Link key={l.id} to={`/vagas/${l.id}`} className="list-item">
-              <div style={{ fontSize: '1.6rem' }}>{l.kind === 'plantao' ? '🩺' : '🚪'}</div>
-              <div className="grow">
-                <div className="row wrap" style={{ gap: 4 }}>
-                  <strong>{l.title}</strong>
-                  {l.urgent && <span className="chip urgent">⚡ Urgente</span>}
-                  <span className={'chip ' + STATUS[l.status][1]}>{STATUS[l.status][0]}</span>
-                </div>
-                <div className="small muted">{dateBR(l.date)} · {l.start_time}–{l.end_time} · {l.kind === 'plantao' ? professionLabel(l.profession) : l.profession ? professionLabel(l.profession) : 'Qualquer profissão'}</div>
-                <div className="small">
-                  {l.interested > 0 && <span className="chip ok" style={{ marginRight: 6 }}>💚 {l.interested} interessado(s)</span>}
-                  {l.matches > 0 && <span className="chip">🤝 {l.matches} match(es)</span>}
-                </div>
-              </div>
-              <div style={{ textAlign: 'right' }}>
-                <strong>{brl(l.price)}</strong>
-                <div className="small muted">{l.kind === 'plantao' ? 'você paga' : 'por turno'}</div>
-              </div>
-            </Link>
-          ))}
-        </div>
-      )}
+      <div className="rows">
+        {shown.map((l) => (
+          <ListingRow
+            key={l.id}
+            l={l}
+            to={`/vagas/${l.id}`}
+            right={
+              <span className="row" style={{ gap: 6 }}>
+                {l.interested > 0 && <span className="chip ok"><Icon name="heart" size={12} /> {l.interested}</span>}
+                {l.matches > 0 && <span className="chip"><Icon name="chat" size={12} /> {l.matches}</span>}
+              </span>
+            }
+          />
+        ))}
+      </div>
     </div>
   );
 }
