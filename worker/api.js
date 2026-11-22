@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { hashPassword, randomHex, distanceKm, parseJSON, today } from './lib.js';
-import { seedDemo, recenterDemo, DEFAULT_CENTER, DEMO_PASSWORD } from './seed.js';
+import { seedDemo, seedRegion, recenterDemo, DEFAULT_CENTER, DEMO_PASSWORD } from './seed.js';
 import { SCHEMA } from './schema.js';
 import { netFor, PROFESSIONS, SPACE_TYPES } from '../src/shared/catalog.js';
 
@@ -85,6 +85,9 @@ async function ensureDb(c) {
   c.env.db.ctx.storage.sql.exec(SCHEMA);
   const n = one(c, 'SELECT COUNT(*) AS n FROM users').n;
   if (n === 0) await seedDemo(c.env.db, DEFAULT_CENTER);
+  // Dados extras espalhados pela Grande São Paulo (aditivo; não apaga nada).
+  const center = parseJSON(one(c, "SELECT value FROM settings WHERE key='center'")?.value, DEFAULT_CENTER);
+  await seedRegion(c.env.db, center);
   ready = true;
 }
 
@@ -414,7 +417,7 @@ app.get('/api/nearby-pros', need('space'), (c) => {
   const u = c.get('user');
   const s = spaceRow(c, u.id);
   if (!s || s.lat === null) return err(c, 400, 'Complete o perfil com a localização.');
-  const maxKm = Math.min(Number(c.req.query('km')) || 25, 100);
+  const maxKm = Math.min(Number(c.req.query('km')) || 40, 100);
   const rows = all(c, "SELECT u.id, u.name, u.email, u.phone, u.verified, p.* FROM users u JOIN professionals p ON p.user_id=u.id WHERE u.role='pro' AND p.lat IS NOT NULL");
   const items = [];
   for (const p of rows) {
@@ -589,6 +592,7 @@ app.post('/api/admin/reset', need('admin'), async (c) => {
     c.env.db.ctx.storage.sql.exec(`DELETE FROM ${t}`);
   }
   await seedDemo(c.env.db, center);
+  await seedRegion(c.env.db, center);
   return c.json({ ok: true });
 });
 

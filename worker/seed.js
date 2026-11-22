@@ -226,3 +226,108 @@ export function recenterDemo(db, center) {
   sql.exec('UPDATE spaces SET lat = lat + ?, lng = lng + ?, city_label = ? WHERE user_id IN (SELECT id FROM users WHERE is_demo = 1)', dLat, dLng, label);
   sql.exec("INSERT OR REPLACE INTO settings (key, value) VALUES ('center', ?)", JSON.stringify({ lat: center.lat, lng: center.lng, label }));
 }
+
+// ---------- Grande São Paulo: dados extras espalhados por cidades e bairros ----------
+const GSP = [
+  ['Centro, São Paulo', -23.5505, -46.6333], ['Pinheiros, São Paulo', -23.5665, -46.692], ['Vila Mariana, São Paulo', -23.589, -46.634],
+  ['Tatuapé, São Paulo', -23.54, -46.576], ['Santana, São Paulo', -23.502, -46.625], ['Santo Amaro, São Paulo', -23.654, -46.709],
+  ['Lapa, São Paulo', -23.527, -46.705], ['Itaquera, São Paulo', -23.536, -46.456], ['Guarulhos', -23.4543, -46.5337],
+  ['Santo André', -23.6639, -46.5383], ['São Bernardo do Campo', -23.6914, -46.5646], ['São Caetano do Sul', -23.6229, -46.5548],
+  ['Diadema', -23.6861, -46.6228], ['Mauá', -23.6677, -46.4613], ['Osasco', -23.5325, -46.7917],
+  ['Barueri', -23.5057, -46.879], ['Taboão da Serra', -23.6019, -46.7526],
+];
+const GSP_PROS = [
+  ['medico', 'CRM', 'Clínica geral', 1100], ['medico', 'CRM', 'Pediatria', 1300], ['medico', 'CRM', 'Medicina de emergência', 1500],
+  ['medico', 'CRM', 'Ginecologia e obstetrícia', 1500], ['medico', 'CRM', 'Medicina da família', 1000], ['dentista', 'CRO', 'Clínica geral', 450],
+  ['dentista', 'CRO', 'Ortodontia', 600], ['dentista', 'CRO', 'Odontopediatria', 500], ['nutricionista', 'CRN', 'Nutrição clínica', 280],
+  ['fisioterapeuta', 'CREFITO', 'Ortopédica', 300], ['psicologo', 'CRP', 'Clínica', 240], ['enfermeiro', 'COREN', 'Urgência e emergência', 400],
+  ['fonoaudiologo', 'CRFa', 'Linguagem', 260], ['biomedico', 'CRBM', 'Estética', 380], ['farmaceutico', 'CRF', 'Farmácia clínica', 300],
+  ['terapeuta_ocupacional', 'CREFITO', 'Infantil', 280],
+];
+const GSP_FIRST = ['Amanda', 'Caio', 'Débora', 'Eduardo', 'Gabriela', 'Henrique', 'Isabela', 'João', 'Karina', 'Leonardo', 'Marina', 'Nicolas', 'Olívia', 'Paulo', 'Raquel', 'Samuel', 'Tatiana', 'Vinícius', 'Yasmin', 'André', 'Bianca', 'Daniel', 'Elaine', 'Fábio'];
+const GSP_CLINICS = ['Clínica Saúde', 'Policlínica', 'Centro Médico', 'Clínica Popular', 'Instituto Bem-Estar', 'Clínica Família'];
+const GSP_ROOMS = ['Consultórios', 'Coworking Saúde', 'Espaço Clínico', 'Salas Médicas'];
+const GSP_JOBS = [
+  ['medico', 'Clínica geral', 'Plantão clínica geral', '07:00', '19:00', 1500, 24], ['medico', 'Pediatria', 'Plantão pediatria', '08:00', '14:00', 1400, 16],
+  ['medico', 'Medicina de emergência', 'Plantão noturno PA', '19:00', '07:00', 1900, 30], ['medico', 'Ginecologia e obstetrícia', 'Ambulatório de ginecologia', '13:00', '19:00', 1700, 12],
+  ['dentista', 'Clínica geral', 'Turno odontologia', '08:00', '14:00', 650, 9], ['dentista', 'Ortodontia', 'Manutenção de aparelhos', '13:00', '19:00', 800, 14],
+  ['nutricionista', 'Nutrição clínica', 'Turno nutrição', '14:00', '18:00', 380, 8], ['fisioterapeuta', 'Ortopédica', 'Fisioterapia ortopédica', '07:00', '12:00', 420, 10],
+  ['psicologo', 'Clínica', 'Atendimentos de psicologia', '13:00', '19:00', 400, 6], ['enfermeiro', 'Urgência e emergência', 'Enfermeiro(a) plantão diurno', '07:00', '19:00', 560, 30],
+  ['fonoaudiologo', 'Linguagem', 'Fonoaudiologia infantil', '08:00', '12:00', 340, 6],
+];
+const GSP_SALAS = [
+  ['Sala com maca (manhã)', null, '08:00', '12:00', 110], ['Sala com maca (tarde)', null, '13:00', '18:00', 130], ['Consultório odontológico (manhã)', 'dentista', '08:00', '12:00', 200],
+  ['Sala de psicologia (noite)', 'psicologo', '18:00', '22:00', 90], ['Sala ampla (dia inteiro)', null, '08:00', '18:00', 250],
+];
+
+export async function seedRegion(db, center = DEFAULT_CENTER) {
+  const sql = db.ctx.storage.sql;
+  if (sql.exec("SELECT COUNT(*) AS n FROM users WHERE email LIKE 'gsp-%'").toArray()[0].n > 0) return;
+  const salt = 'demo-salt';
+  const hash = await hashPassword(DEMO_PASSWORD, salt);
+  const r = rng(2026);
+  const pick = (arr) => arr[Math.floor(r() * arr.length)];
+  // Se a demo foi movida para outra cidade, tudo acompanha o mesmo deslocamento.
+  const dLat = center.lat - DEFAULT_CENTER.lat;
+  const dLng = center.lng - DEFAULT_CENTER.lng;
+  const moved = Math.abs(dLat) + Math.abs(dLng) > 0.001;
+  const ins = (q, ...a) => {
+    sql.exec(q, ...a.map((v) => (v === undefined ? null : v)));
+    return sql.exec('SELECT last_insert_rowid() AS id').toArray()[0].id;
+  };
+  let n = 0;
+  GSP.forEach(([city, lat, lng], ci) => {
+    const at = (km) => {
+      const o = offset({ lat: lat + dLat, lng: lng + dLng }, r() * km, r() * Math.PI * 2);
+      return o;
+    };
+    const label = moved ? center.label : city;
+    const short = city.split(',')[0];
+    // 5 profissionais por local
+    for (let k = 0; k < 5; k++) {
+      n++;
+      const [profession, council, spec, min] = GSP_PROS[(ci * 5 + k * 3) % GSP_PROS.length];
+      const doc = profession === 'medico' || profession === 'dentista';
+      const first = pick(GSP_FIRST);
+      const female = /a$/.test(first) || ['Raquel', 'Yasmin', 'Elaine'].includes(first);
+      const name = `${doc ? (female ? 'Dra. ' : 'Dr. ') : ''}${first} ${pick(LAST)}`;
+      const id = ins('INSERT INTO users (email, pass_hash, salt, role, name, phone, verified, is_demo) VALUES (?,?,?,?,?,?,?,1)',
+        `gsp-pro${n}@demo.com`, hash, salt, 'pro', name, `(11) 9${6000 + n}-${1000 + ((n * 37) % 9000)}`, n % 5 === 0 ? 0 : 1);
+      const p = at(2.5);
+      ins(`INSERT INTO professionals (user_id, profession, specialties, council, reg_number, reg_uf, bio, education, experience, procedures, lat, lng, city_label, radius_km, min_rate, available_days, available_shifts)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        id, profession, JSON.stringify([spec]), council, String(100000 + Math.floor(r() * 800000)), 'SP',
+        `Atendo em ${short} e região. Experiência em ${spec.toLowerCase()}.`, 'Graduação e pós-graduação na área.', `${2 + Math.floor(r() * 14)} anos de experiência.`, '',
+        p.lat, p.lng, label, 10 + Math.floor(r() * 5) * 5, Math.round((min * (0.85 + r() * 0.3)) / 10) * 10,
+        JSON.stringify(['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].filter(() => r() > 0.3)), JSON.stringify(['Manhã', 'Tarde', 'Noite'].filter(() => r() > 0.35)));
+    }
+    // 1 clínica com plantões + 1 espaço com salas
+    const cName = `${GSP_CLINICS[ci % GSP_CLINICS.length]} ${short}`;
+    const cId = ins('INSERT INTO users (email, pass_hash, salt, role, name, phone, verified, is_demo) VALUES (?,?,?,?,?,?,?,1)',
+      `gsp-clinica${ci + 1}@demo.com`, hash, salt, 'space', cName, `(11) 3${200 + ci}-${4000 + ci * 53}`, 1);
+    const cp = at(1.8);
+    const jobs = [0, 1, 2].map((j) => GSP_JOBS[(ci * 3 + j * 4) % GSP_JOBS.length]);
+    ins('INSERT INTO spaces (user_id, space_type, description, address, lat, lng, city_label, structure, specialties_offered, specialties_sought) VALUES (?,?,?,?,?,?,?,?,?,?)',
+      cId, ['clinica', 'policlinica', 'pronto_atendimento', 'hospital'][ci % 4], `${cName}: atendimento particular e convênios.`, `Av. Principal, ${100 + ci * 37}`,
+      cp.lat, cp.lng, label, JSON.stringify(['Maca', 'Recepção', 'Ar-condicionado', 'Acessibilidade']), JSON.stringify(jobs.map((j) => j[1])), JSON.stringify(jobs.map((j) => j[1])));
+    jobs.forEach(([profession, spec, title, start, end, price, patients], j) => {
+      ins(`INSERT INTO listings (space_id, kind, title, profession, specialty, date, start_time, end_time, patients, price, urgent, description) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+        cId, 'plantao', title, profession, spec, dayPlus(1 + ((ci + j * 3) % 9)), start, end, patients, Math.round((price * (0.9 + r() * 0.3)) / 10) * 10,
+        (ci + j) % 7 === 0 ? 1 : 0, `Atendimento em ${short}.`);
+    });
+    const rName = `${GSP_ROOMS[ci % GSP_ROOMS.length]} ${short}`;
+    const rId = ins('INSERT INTO users (email, pass_hash, salt, role, name, phone, verified, is_demo) VALUES (?,?,?,?,?,?,?,1)',
+      `gsp-salas${ci + 1}@demo.com`, hash, salt, 'space', rName, `(11) 3${500 + ci}-${6000 + ci * 41}`, 1);
+    const rp = at(1.8);
+    ins('INSERT INTO spaces (user_id, space_type, description, address, lat, lng, city_label, structure, specialties_offered, specialties_sought) VALUES (?,?,?,?,?,?,?,?,?,?)',
+      rId, ci % 2 ? 'consultorio' : 'sala_avulsa', `${rName}: salas equipadas por turno.`, `Rua do Comércio, ${50 + ci * 29}`,
+      rp.lat, rp.lng, label, JSON.stringify(['Maca', 'Wi-Fi', 'Recepção', 'Ar-condicionado']), '[]', '[]');
+    [0, 1].forEach((j) => {
+      const [title, profession, start, end, price] = GSP_SALAS[(ci + j * 2) % GSP_SALAS.length];
+      ins(`INSERT INTO listings (space_id, kind, title, profession, specialty, date, start_time, end_time, patients, price, urgent, description) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+        rId, 'sala', title, profession, null, dayPlus(1 + ((ci * 2 + j * 4) % 9)), start, end, null, Math.round((price * (0.9 + r() * 0.3)) / 10) * 10, 0, `Sala em ${short}.`);
+    });
+  });
+  // As contas de demonstração principais enxergam a região toda.
+  sql.exec("UPDATE professionals SET radius_km = 30 WHERE user_id IN (SELECT id FROM users WHERE email IN ('ana@demo.com','carlos@demo.com'))");
+}

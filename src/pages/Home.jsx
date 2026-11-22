@@ -214,7 +214,7 @@ function SpaceHome() {
         <Link to="/vagas" className="stat"><div className="l"><Icon name="file" size={15} /> Vagas abertas</div><div className="v">{items ? open.length : '…'}</div><div className="tiny muted">publicadas por você</div></Link>
         <div className="stat"><div className="l"><Icon name="heart" size={15} /> Interessados</div><div className="v">{interested}</div><div className="tiny muted">curtiram suas vagas</div></div>
         <Link to="/matches" className="stat"><div className="l"><Icon name="chat" size={15} /> Matches</div><div className="v">{matches.length}</div><div className="tiny muted">{pending ? `${pending} para confirmar` : 'no total'}</div></Link>
-        <Link to="/mapa" className="stat"><div className="l"><Icon name="users" size={15} /> Profissionais perto</div><div className="v">{nearby ? nearby.length : '…'}</div><div className="tiny muted">até 25 km</div></Link>
+        <Link to="/mapa" className="stat"><div className="l"><Icon name="users" size={15} /> Profissionais perto</div><div className="v">{nearby ? nearby.length : '…'}</div><div className="tiny muted">até 40 km</div></Link>
       </div>
 
       <div className="dash-main">
