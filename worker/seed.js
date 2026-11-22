@@ -371,6 +371,12 @@ export function seedPhotos(db) {
 export function seedRoomsDemo(db) {
   const sql = db.ctx.storage.sql;
   const get = (q, ...a) => sql.exec(q, ...a).toArray()[0];
+  // Perfil da Dra. Ana amplo o bastante para a demo ter plantões variados depois do filtro por perfil.
+  if (get("SELECT value FROM settings WHERE key='ana_demo_v'")?.value !== '1') {
+    sql.exec("INSERT OR REPLACE INTO settings (key, value) VALUES ('ana_demo_v', '1')");
+    sql.exec("UPDATE professionals SET specialties = ?, available_days = ?, available_shifts = ? WHERE user_id IN (SELECT id FROM users WHERE email = 'ana@demo.com')",
+      JSON.stringify(['Clínica geral', 'Medicina de emergência', 'Pediatria', 'Medicina da família']), JSON.stringify(['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb']), JSON.stringify(['Manhã', 'Tarde', 'Noite']));
+  }
   if (get("SELECT value FROM settings WHERE key='salas_demo_v'")?.value === '1') return;
   const idOf = (email) => get('SELECT id FROM users WHERE email = ?', email)?.id;
   const salas = idOf('salas@demo.com');
