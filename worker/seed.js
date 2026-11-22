@@ -222,8 +222,8 @@ export function recenterDemo(db, center) {
   const dLat = center.lat - old.lat;
   const dLng = center.lng - old.lng;
   const label = center.label || old.label;
-  sql.exec('UPDATE professionals SET lat = lat + ?, lng = lng + ?, city_label = ? WHERE user_id IN (SELECT id FROM users WHERE is_demo = 1)', dLat, dLng, label);
-  sql.exec('UPDATE spaces SET lat = lat + ?, lng = lng + ?, city_label = ? WHERE user_id IN (SELECT id FROM users WHERE is_demo = 1)', dLat, dLng, label);
+  sql.exec('UPDATE professionals SET lat = lat + ?, lng = lng + ?, city_label = ? WHERE user_id IN (SELECT id FROM users WHERE is_demo = 1 AND email NOT LIKE \'gsp-%\')', dLat, dLng, label);
+  sql.exec('UPDATE spaces SET lat = lat + ?, lng = lng + ?, city_label = ? WHERE user_id IN (SELECT id FROM users WHERE is_demo = 1 AND email NOT LIKE \'gsp-%\')', dLat, dLng, label);
   sql.exec("INSERT OR REPLACE INTO settings (key, value) VALUES ('center', ?)", JSON.stringify({ lat: center.lat, lng: center.lng, label }));
 }
 
@@ -260,17 +260,30 @@ const GSP_SALAS = [
   ['Sala de psicologia (noite)', 'psicologo', '18:00', '22:00', 90], ['Sala ampla (dia inteiro)', null, '08:00', '18:00', 250],
 ];
 
-export async function seedRegion(db, center = DEFAULT_CENTER) {
+// Sempre nas coordenadas reais da Grande São Paulo (não acompanha o botão "trazer a demo para perto").
+const GSP_VERSION = '2';
+export async function seedRegion(db) {
   const sql = db.ctx.storage.sql;
-  if (sql.exec("SELECT COUNT(*) AS n FROM users WHERE email LIKE 'gsp-%'").toArray()[0].n > 0) return;
+  const v = sql.exec("SELECT value FROM settings WHERE key='gsp_v'").toArray()[0]?.value;
+  if (v === GSP_VERSION) return;
+  // Remove uma carga anterior desta região antes de recriar.
+  const ids = "(SELECT id FROM users WHERE email LIKE 'gsp-%')";
+  sql.exec(`DELETE FROM messages WHERE match_id IN (SELECT m.id FROM matches m JOIN listings l ON l.id=m.listing_id WHERE l.space_id IN ${ids} OR m.pro_id IN ${ids})`);
+  sql.exec(`DELETE FROM matches WHERE pro_id IN ${ids} OR listing_id IN (SELECT id FROM listings WHERE space_id IN ${ids})`);
+  sql.exec(`DELETE FROM likes WHERE pro_id IN ${ids} OR listing_id IN (SELECT id FROM listings WHERE space_id IN ${ids})`);
+  sql.exec(`DELETE FROM listings WHERE space_id IN ${ids}`);
+  sql.exec(`DELETE FROM professionals WHERE user_id IN ${ids}`);
+  sql.exec(`DELETE FROM spaces WHERE user_id IN ${ids}`);
+  sql.exec("DELETE FROM users WHERE email LIKE 'gsp-%'");
+  sql.exec("INSERT OR REPLACE INTO settings (key, value) VALUES ('gsp_v', ?)", GSP_VERSION);
   const salt = 'demo-salt';
   const hash = await hashPassword(DEMO_PASSWORD, salt);
   const r = rng(2026);
   const pick = (arr) => arr[Math.floor(r() * arr.length)];
-  // Se a demo foi movida para outra cidade, tudo acompanha o mesmo deslocamento.
-  const dLat = center.lat - DEFAULT_CENTER.lat;
-  const dLng = center.lng - DEFAULT_CENTER.lng;
-  const moved = Math.abs(dLat) + Math.abs(dLng) > 0.001;
+  const dLat = 0;
+  const dLng = 0;
+  const moved = false;
+  const center = DEFAULT_CENTER;
   const ins = (q, ...a) => {
     sql.exec(q, ...a.map((v) => (v === undefined ? null : v)));
     return sql.exec('SELECT last_insert_rowid() AS id').toArray()[0].id;

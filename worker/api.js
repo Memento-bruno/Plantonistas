@@ -86,8 +86,7 @@ async function ensureDb(c) {
   const n = one(c, 'SELECT COUNT(*) AS n FROM users').n;
   if (n === 0) await seedDemo(c.env.db, DEFAULT_CENTER);
   // Dados extras espalhados pela Grande São Paulo (aditivo; não apaga nada).
-  const center = parseJSON(one(c, "SELECT value FROM settings WHERE key='center'")?.value, DEFAULT_CENTER);
-  await seedRegion(c.env.db, center);
+  await seedRegion(c.env.db);
   ready = true;
 }
 
@@ -592,7 +591,7 @@ app.post('/api/admin/reset', need('admin'), async (c) => {
     c.env.db.ctx.storage.sql.exec(`DELETE FROM ${t}`);
   }
   await seedDemo(c.env.db, center);
-  await seedRegion(c.env.db, center);
+  await seedRegion(c.env.db);
   return c.json({ ok: true });
 });
 
